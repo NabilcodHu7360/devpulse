@@ -49,10 +49,17 @@ smaller-N people specifically; doubling it (0.5 → 1.0, tested against both
 the failing people and working controls before adopting) got all 12 people
 to converge, AUC to 0.890, and `gap_p90` importance roughly halved (0.043 →
 0.021) — below its original post-HSMM value. `hour_conc`/`gap_p90` are
-still the top two features and the structural truncation issue in
-`simulate_drawn()` is still not fixed, but both are smaller problems than a
-session ago. See `ROADMAP.md` Resolved for every comparison table and the
-full root-cause writeups.
+still the top two features. Two further fix attempts both came back
+negative: removing `simulate_drawn()`'s truncation didn't move `gap_p90`
+at all (falsifying that hypothesis), and switching to the truncation-free
+`simulate()` no longer causes runaway now that alpha is under control, but
+under-generates broadly instead, because there's no single dormancy
+threshold that separates "within span" from "dormancy" for this data — the
+two classes' gap-length ranges provably overlap. Current best guess is a
+structurally different problem: independent (even correlated) per-
+dormancy sampling can't reproduce genuine regime-level clustering of
+absences the way real behaviour does. See `ROADMAP.md` Resolved for every
+comparison table and the full root-cause writeups.
 
 The model went from a good *description* and a poor *generator* to a
 meaningfully better generator, and the gap between description and
@@ -290,6 +297,32 @@ rather than early stopping). Adopted as the new default, reran all 12:
 halved (0.043 → 0.021, now below its original post-HSMM value). Full
 account and both comparison tables in `ROADMAP.md` Resolved.
 
+**9. Two more attempts at `gap_p90`, both negative — but they ruled things
+out, not just failed.** With alpha now safely under the cap for everyone
+(negative result 8), the self-consistent `simulate()` (no truncation, the
+suspected culprit from negative result 7) was retested with a fixed
+dormancy threshold `D=24`. No more runaway — but broad under-generation
+instead, and checking why showed there's no valid fixed `D` for this data:
+the largest gap the HSMM's DP still called "within a span" (188-288h,
+person-dependent) *overlaps* the smallest gap it called a "dormancy"
+(2.7-28h) for the same people. The boundary genuinely isn't a threshold;
+it's a joint likelihood decision the DP makes with lookahead, which a
+real-time simulator can't replicate with a single cutoff. Separately,
+`simulate_drawn()`'s truncate-to-real-count step — last session's leading
+hypothesis for what was causing `gap_p90` — was tested directly by turning
+it off. `gap_p90` barely moved (matched to 3 decimal places for the
+clearest earlier case) and AUC got marginally worse, not better. **That
+hypothesis is now falsified.** Current best guess, untested: the whole
+family of "draw the next duration from a fitted marginal" simulators may
+be structurally unable to reproduce real regime-level clustering of
+absences (a quiet quarter behaving like one correlated low-activity
+period, not a single long duration draw) — testing that means modelling
+regime duration directly, a bigger change than a simulator patch, flagged
+for later rather than rushed. No code shipped from this round; both
+experiments are recorded because ruling out two specific, previously
+plausible mechanisms is real progress even without a fix. Full account in
+`ROADMAP.md` Resolved.
+
 ## Roadmap
 
 **Done: the two-state hidden semi-Markov model** (`hsmm.py`, negative result
@@ -308,17 +341,25 @@ cause instead.
 destabilised. All 12 people now converge, and `gap_p90` importance dropped
 substantially as a side effect.
 
+**Tried and ruled out this session (negative result 9): two `gap_p90` fix
+attempts, both negative.** Turning off `simulate_drawn()`'s truncation
+didn't move `gap_p90` at all (falsifies last session's leading
+hypothesis). Switching to the truncation-free `simulate()` no longer
+causes runaway (fixed as a side effect of the EM convergence fix), but
+under-generates broadly instead, because HSMM's within-span/dormancy
+boundary is not reducible to any single fixed threshold for this data
+(demonstrated, not assumed — the two classes' gap-length ranges overlap
+for the same people).
+
 **Next:**
-- `gap_p90`/`hour_conc` are still the top two features, though both smaller
-  than a session ago. Root cause is `simulate_drawn()`'s truncate-to-count
-  behaviour: over-long simulated sequences get truncated to the real event
-  count, which compresses those events into less real time than actually
-  elapsed, distorting gap sizes and hour-of-day concentration independently
-  of whether the marginal distributions or the segmentation are accurate.
-  The self-consistent simulator (`simulate()`) avoids truncation but isn't
-  safe for HSMM models as-is — it needs an explicit span-length cap
-  (mirroring the DP's `max_span_hours`) before it can replace
-  `simulate_drawn()`; not implemented yet.
+- `gap_p90`/`hour_conc` are still the top two features. Best remaining
+  hypothesis, untested: independent (even AR(1)-correlated) per-dormancy
+  sampling from a single fitted marginal can't reproduce genuine
+  regime-level clustering of real absences (a quiet quarter as one
+  correlated low-activity period, not a single long duration draw).
+  Testing that means modelling regime duration directly — a third latent
+  state, or explicit run-length structure on the existing HSMM — a bigger
+  change than a simulator patch, not started.
 - The non-stationarity idea from Priority 1 item 3 (a contributor's
   dormancy distribution in year one differs from year five) is downgraded,
   not cancelled: it was only motivated by `n_active_days` staying high, and
