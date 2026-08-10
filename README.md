@@ -546,7 +546,33 @@ year one differs from year five) is downgraded, not cancelled: it was
 only motivated by `n_active_days` staying high, and that's no longer the
 case.
 
+**Also done: the "24h threshold sensitivity" item was stale, reframed,
+and found a real robustness gap.** As originally scoped this asked how
+much every reported number moves across `model.py`'s fixed 24h dormancy
+threshold (6/12/24/48/96h) — but that model no longer produces the
+headline numbers. `hsmm.py` only uses 24h to warm-start EM iteration 0;
+the final boundary is learned per-person by the Viterbi DP. Reframed to
+the question that matters now: does the warm-start choice affect where
+EM converges? Refit 4 people spanning the cohort's size range from three
+seeds (6h/24h/96h), 2 EM iterations each (reduced from production's 5
+for cost, noted honestly). Result: a 6h seed traps every person tested in
+a severely fragmented, near-always-dormant local optimum (`frac_active`
+0.008–0.021, stuck there from iteration 0 onward, not slowly converging)
+— not a viable warm start. The production default (24h) and a 96h seed
+converge closer to each other, but not identically, and by varying
+amounts per person (0.005 to 0.159 apart in `frac_active`). Takeaway:
+the 24h default is safely clear of the pathological regime, so existing
+fits aren't resting on a degenerate optimum, but hard-EM is not
+seed-invariant — real evidence that the "point estimate, no interval"
+gap in Priority 4 may include which local optimum EM landed in, not just
+sampling noise. Full account in `ROADMAP.md` Resolved, Priority 4.
+
 Also worth doing:
+- Parameter uncertainty (bootstrap or profile likelihood over spans) —
+  already flagged in Priority 4, now higher-value given the warm-start
+  finding above: every α in this repo is a point estimate with no
+  interval, and EM's seed-sensitivity means that interval should account
+  for local-optimum risk, not just sampling noise.
 - Model commit size jointly with timing — larger diffs plausibly follow longer
   gaps, and the current model ignores marks entirely.
 - The 3 largest people in the expanded cohort (Ask Solem, Will McGugan,

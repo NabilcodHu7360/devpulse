@@ -208,8 +208,16 @@ got bigger, not a clean rerun of the old pipeline on more data:**
 - Cross-validated likelihood on held-out time ranges, not just in-sample AIC.
 - Parameter uncertainty: profile likelihood or a bootstrap over spans. Every α
   in this repo is a point estimate with no interval, which is a real gap.
-- Sensitivity of every reported number to the 24h threshold. `model.py` has a
-  `--sensitivity` flag; the results are not yet in the README.
+- ~~Sensitivity of every reported number to the 24h threshold. `model.py` has a
+  `--sensitivity` flag; the results are not yet in the README.~~ **Stale as
+  originally written, reframed and done — see Resolved.** `model.py`'s fixed
+  24h threshold is no longer what produces the headline numbers; `hsmm.py`
+  only uses it as an EM warm-start seed for iteration 0, and the final
+  span/dormancy boundary is learned per-person by the Viterbi DP. The
+  applicable question now is whether that warm-start choice affects where
+  EM converges — tested directly, and it does, non-trivially: a small seed
+  (6h) traps hard-EM in a persistent, badly fragmented local optimum in
+  every person tested, distinct from a "still converging slowly" story.
 
 ## Explicitly out of scope
 
@@ -993,3 +1001,71 @@ simulation code exists to test the model, and stays pointed at that.
   which is itself useful: it rules out "the fix is to reshape the
   dormancy tail" as a promising direction, rather than leaving it as an
   untested maybe.
+
+- **Priority 4, threshold sensitivity: the literal ROADMAP item is stale,
+  reframed to test what's actually in production, and found a real
+  robustness gap.** As originally written, this item asked how much
+  every reported number moves if the fixed 24h dormancy threshold in
+  `model.py`'s alternating-renewal model had been chosen differently (6,
+  12, 24, 48, 96h). That model is no longer what generates the headline
+  numbers — `hsmm.py` (Priority 2) uses `D_hours_init=24.0` only to
+  warm-start EM iteration 0; the final span/dormancy boundary comes from
+  the Viterbi DP, not a fixed threshold. A literal rerun of the old sweep
+  would also cost roughly 75 minutes of fitting across the 24-person
+  cohort (measured: ~0.009s/event per single-D `build_person_model` fit,
+  93,027 total events, ×5 thresholds) for a question about a retired code
+  path — checked in with a direct question before spending that budget,
+  and confirmed reframing was the right call.
+
+  Reframed to the question that actually matters for the current model:
+  does `fit_hsmm`'s `D_hours_init` warm-start choice affect where hard-EM
+  converges? If EM is doing its job, the final fit should be roughly
+  independent of where it started. Tested directly rather than assumed:
+  refit 4 people spanning the cohort's size range (Mariusz Felisiak 1970
+  events, Sebastian Berg 2071, Ben Darnell 2560, Wes McKinney 3019) from
+  three warm-start seeds (`D_hours_init` = 6, 24, 96h), holding
+  `n_iters=2` constant across seeds so the comparison isolates the seed's
+  effect (reduced from production's `n_iters=5` for cost — a real
+  limitation, noted below, not hidden).
+
+  | person | D=6h | D=24h (production default) | D=96h |
+  |---|---|---|---|
+  | Mariusz Felisiak | frac_active 0.008, n_spans 1293 | 0.437, 285 | 0.477, 252 |
+  | Sebastian Berg | 0.021, 913 | 0.244, 272 | 0.265, 249 |
+  | Ben Darnell | 0.017, 812 | 0.083, 449 | 0.242, 238 |
+  | Wes McKinney | 0.020, 672 | 0.140, 114 | 0.145, 110 |
+
+  Two findings, both real:
+
+  1. **`D_hours_init=6h` is not a viable warm start.** Every one of the 4
+     people gets trapped in a severely fragmented, near-always-dormant
+     local optimum (`frac_active` 0.008–0.021, an order of magnitude
+     below either other seed) and STAYS there — checked the iteration-
+     by-iteration trajectory for Mariusz Felisiak specifically:
+     `frac_active` = 0.009 → 0.008 → 0.008 across the 3 EM steps
+     (iteration 0 = the naive fixed-threshold segmentation, 1 and 2 =
+     after EM). This is a stuck local optimum, not slow convergence —
+     hard-EM's Viterbi resegmentation reinforces whatever regime
+     iteration 0 starts in, and a 6h threshold starts so fragmented that
+     nearly every gap looks like a dormancy from the first pass onward.
+  2. **`D_hours_init=24h` (the production default) and `D_hours_init=96h`
+     converge to results that are closer to each other than either is to
+     `D=6h`, but not identical, and the gap between them varies a lot by
+     person** — 0.005 apart for Wes McKinney, 0.159 apart for Ben
+     Darnell. At only 2 EM iterations (vs. production's 5), it isn't
+     possible to say from this test alone whether that gap would close
+     further with more iterations or represents a genuine multiple-
+     local-optima issue even among "reasonable" seeds — that would need
+     the full 5-iteration comparison, not run here for cost reasons.
+
+  **Practical takeaway:** the production default (`D_hours_init=24`) is
+  safely away from the pathological small-seed regime, so the reported
+  fits are not resting on a degenerate local optimum. But this is real
+  evidence *against* treating hard-EM as seed-invariant in general, which
+  bears directly on Priority 4's other open item (parameter uncertainty
+  — every α in this repo is a point estimate with no interval): the
+  uncertainty that matters may not just be sampling noise around a
+  well-identified optimum, it may include which local optimum EM landed
+  in. Not further pursued this round; flagged as a reason to treat
+  Priority 4's bootstrap/profile-likelihood item as higher-value than
+  previously scoped, not just "nice to have."
