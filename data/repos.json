@@ -1,0 +1,71 @@
+{
+  "psf/requests": {
+    "status": "ok",
+    "n_commits_raw": 5050,
+    "squash_fraction": 0.129,
+    "noreply_fraction": 0.033,
+    "n_commits_kept": 4990
+  },
+  "pallets/click": {
+    "status": "ok",
+    "n_commits_raw": 2142,
+    "squash_fraction": 0.283,
+    "noreply_fraction": 0.119,
+    "n_commits_kept": 1995
+  },
+  "pallets/flask": {
+    "status": "ok",
+    "n_commits_raw": 3853,
+    "squash_fraction": 0.247,
+    "noreply_fraction": 0.07,
+    "n_commits_kept": 3702
+  },
+  "tqdm/tqdm": {
+    "status": "dropped_squash_workflow",
+    "n_commits_raw": 1962,
+    "squash_fraction": 0.501,
+    "noreply_fraction": 0.024
+  },
+  "python-attrs/attrs": {
+    "status": "ok",
+    "n_commits_raw": 1850,
+    "squash_fraction": 0.071,
+    "noreply_fraction": 0.052,
+    "n_commits_kept": 1798
+  },
+  "scrapy/scrapy": {
+    "status": "ok",
+    "n_commits_raw": 10184,
+    "squash_fraction": 0.198,
+    "noreply_fraction": 0.047,
+    "n_commits_kept": 10184
+  },
+  "kennethreitz/records": {
+    "status": "ok",
+    "n_commits_raw": 306,
+    "squash_fraction": 0.072,
+    "noreply_fraction": 0.023,
+    "n_commits_kept": 305
+  },
+  "mwaskom/seaborn": {
+    "status": "ok",
+    "n_commits_raw": 3041,
+    "squash_fraction": 0.236,
+    "noreply_fraction": 0.18,
+    "n_commits_kept": 3030
+  },
+  "pydata/patsy": {
+    "status": "ok",
+    "n_commits_raw": 569,
+    "squash_fraction": 0.067,
+    "noreply_fraction": 0.084,
+    "n_commits_kept": 532
+  },
+  "sympy/sympy": {
+    "status": "ok",
+    "n_commits_raw": 50805,
+    "squash_fraction": 0.316,
+    "noreply_fraction": 0.041,
+    "n_commits_kept": 50787
+  }
+}

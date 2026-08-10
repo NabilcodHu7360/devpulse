@@ -1,0 +1,153 @@
+# Commit Timing: a point-process model of developer activity
+
+How do real developers commit? Not "how often" — what is the *shape* of the
+process? This repo mines commit histories from public repositories, fits a
+sequence of point-process models to individual developers' timing, and tests
+them by simulation.
+
+The short answer: commit timing is strongly self-exciting with an excitation
+half-life of roughly 10–40 minutes, and it is punctuated by absences that no
+self-exciting process can generate on its own. The first part is easy to model.
+The second is not, and this repo documents exactly how it fails.
+
+## Headline results
+
+| Finding | Value |
+|---|---|
+| Branching ratio α (commits triggered per commit) | 0.44 – 0.87 |
+| Excitation half-life | 3.6 – 22 min |
+| KS statistic, Poisson → Hawkes | 0.38–0.78 → 0.08–0.15 |
+| KS within active spans (best model) | 0.03 – 0.14 |
+| **Adversarial AUC, real vs simulated** | **0.933** |
+
+That last row is the one that matters. Despite excellent goodness-of-fit
+statistics, a gradient-boosted classifier separates simulated histories from
+real ones 93% of the time. The model is a good *description* and a poor
+*generator*, and the gap between those two things is the main result here.
+
+## Pipeline
+
+```
+src/collect.py      clone repos, parse git log, filter bots and squash workflows
+src/explore.py      identity resolution, burstiness stats, session segmentation
+src/fit_hawkes.py   M1 Poisson → M2 inhomogeneous Poisson → M3 modulated Hawkes
+src/model.py        M4 alternating renewal: Hawkes + explicit dormancy
+src/evaluate.py     adversarial evaluation: can a classifier tell real from fake?
+```
+
+```bash
+python src/collect.py --repos repos.txt --out data
+python src/explore.py --data data --figs figs
+python src/fit_hawkes.py --data data --figs figs
+python src/model.py --data data --figs figs --simulate 5
+python src/evaluate.py --data data --figs figs
+```
+
+## What each stage found
+
+**Data collection.** Sampling is the hard part, not parsing. Repos using
+squash-merge or rebase workflows have had their original commit timing
+overwritten — the fraction of commits whose author and committer timestamps
+differ by over a minute detects this, and repos above 50% are dropped
+(`tqdm/tqdm` failed this check). Bots are filtered by name and email pattern.
+Author-local timezone is recovered from the git commit offset, without which
+all circadian structure smears into a flat 24-hour distribution.
+
+**Identity resolution.** Keying on email splits one person across addresses;
+keying on name merges distinct people. A union-find over three rules
+(normalised name match, email local-part matching a name form, shared local-part
+across domains) merged `mwaskom` / `Michael Waskom` and two Kenneth Reitz
+identities. Gaps must be recomputed *after* merging, since merging changes
+which commits are adjacent.
+
+**Session segmentation.** Log-gap distributions are bimodal, so the antimode of
+a fitted 2-component mixture gives a per-person session threshold rather than
+the conventional arbitrary 90 minutes. Derived thresholds range from 64 to
+1,728 minutes — a 27× spread, meaning any universal threshold is wrong for most
+individuals. Where the components overlap (separation < 0.8) the antimode is
+unstable and the code falls back to a quantile, reporting which authors this
+affected.
+
+**Model comparison.** Every author sits far from the Poisson point in the
+burstiness–memory plane (burstiness 0.34–0.83, memory 0.03–0.60). Adding
+circadian modulation to a Poisson model made AIC *worse* for several authors —
+real structure does not help a model that is misspecified elsewhere.
+The Hawkes process cuts KS statistics by 5–8×.
+
+**Where Hawkes breaks.** Time-rescaling QQ plots track the diagonal to roughly
+the 95th percentile, then peel upward for every single author, in the same
+direction: long gaps are systematically underestimated. One background rate
+cannot represent a person who is absent for three weeks.
+
+## Negative results, kept deliberately
+
+These were mistakes made during development. They are more instructive than the
+things that worked, so they are documented rather than quietly fixed.
+
+**1. A threshold that measured lunch and was named dormancy.**
+The first attempt picked the dormancy threshold as the antimode of a
+3-component log-gap mixture. It selected **3.4 hours** and reported
+`frac_time_dormant = 99%`. Both are technically correct and useless: at K=3 the
+"overnight" and "away for a month" regimes are not separable, and a 3-hour
+threshold makes every night's sleep an absence. The threshold is now an
+explicit modelling choice (default 24h) with a `--sensitivity` mode reporting
+how much conclusions move across 6/12/24/48/96 hours.
+
+**2. Good KS on an exam with the hard questions removed.**
+Within-span KS reached 0.027 — near-perfect — while the simulator was visibly
+missing the entire long-gap lobe of the distribution. The reason: the KS test
+was run *within active spans*, i.e. on data with the long gaps deleted. A
+goodness-of-fit statistic computed on the subset a model handles well is not
+evidence about the model. This is why `evaluate.py` exists.
+
+**3. Two ways to simulate, both wrong, in informative directions.**
+- *Drawn spans* (`--sim-mode drawn`): span duration sampled from a fitted
+  distribution, events generated inside it. Over-generates by ~7×, because span
+  length and event count are the same underlying process and sampling them
+  independently double-counts.
+- *Endogenous spans* (`--sim-mode endogenous`): the span ends when the process
+  goes quiet for longer than D. Over-generates by ~90×, and the reason is the
+  interesting part — within a span the fitted background rate produces a commit
+  every few minutes, so a 24-hour endogenous silence essentially never occurs.
+  **The process cannot generate its own absences.**
+
+That second failure is an argument by elimination: span termination is
+*exogenous*. It is not a decay of the excitation, it is a person leaving. Which
+means the correct model needs a latent state, not a cleverer threshold.
+
+## Roadmap
+
+**Next: two-state hidden semi-Markov model.** Latent active/dormant state
+inferred by EM (forward–backward for semi-Markov chains) rather than assigned by
+a cutoff, with explicit sojourn-duration distributions per state and the Hawkes
+process running only in the active state. This addresses all three defects at
+once: no arbitrary threshold, absences that are modelled rather than imposed,
+and validation over the whole timeline instead of a convenient subset.
+
+Also worth doing:
+- Fit the excitation kernel non-parametrically (it is assumed exponential here;
+  a power law may fit better and would change the α interpretation).
+- Sample many more authors. Current results come from a handful of Python
+  open-source maintainers, which is not "developers" in any general sense.
+- Model commit size jointly with timing — larger diffs plausibly follow longer
+  gaps, and the current model ignores marks entirely.
+
+## Sampling caveats
+
+Results come from a small set of mature Python open-source projects. These
+authors are unrepresentative in obvious ways: they are maintainers rather than
+employees, they work asynchronously across timezones, and their commit
+discipline is better than average. Nothing here should be read as a claim about
+developers generally. The pipeline is the contribution; the parameter values
+are illustrative.
+
+## Requirements
+
+```
+pandas pyarrow numpy scipy matplotlib scikit-learn
+```
+Plus `git` on PATH.
+
+## License
+
+MIT.

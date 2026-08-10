@@ -1,0 +1,19 @@
+# One repo per line. Mix regimes deliberately -- big projects and solo repos
+# have very different commit behaviour, and you want both.
+#
+# Large, multi-maintainer
+psf/requests
+pallets/click
+pallets/flask
+tqdm/tqdm
+python-attrs/attrs
+scrapy/scrapy
+kennethreitz/records
+mwaskom/seaborn
+pydata/patsy
+sympy/sympy
+#
+# Add 30-60 more. Good sources for candidates:
+#   - your own starred repos
+#   - the dependency lists of packages you actually use
+#   - GitHub search sorted by stars, but NOT only that (biases corporate)
