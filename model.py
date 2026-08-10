@@ -164,6 +164,16 @@ class SplicedGPD:
             out[~is_tail] = gamma_dist.ppf(uu, ga, gloc, gscale)
         return out
 
+    @classmethod
+    def mean(cls, *params):
+        """No closed form for the spliced mean is derived here -- estimated
+        by Monte Carlo (fixed seed, so it's deterministic and reproducible,
+        not a source of run-to-run noise) instead. Only used as a selection
+        diagnostic (see fit_positive's mean-matching safeguard), never for
+        simulation itself, so this level of precision is enough."""
+        draws = cls.rvs(*params, size=50000, random_state=np.random.default_rng(0))
+        return float(np.mean(draws))
+
 
 CANDIDATE_DISTS = {"lognorm": lognorm, "weibull": weibull_min, "gamma": gamma_dist,
                    "gpd_tail": SplicedGPD}
@@ -267,28 +277,48 @@ def upper_quantile_error(x, dist, params, qs=UPPER_QUANTILES):
     return float(np.mean(np.abs(fit_q - emp_q) / np.maximum(emp_q, 1e-9)))
 
 
+MEAN_ERR_OVERRIDE_THRESHOLD = 0.20
+# fit_positive's mean-matching safeguard trips if the AD-selected candidate's
+# mean is off by more than this fraction. 20% is a stated tolerance, not a
+# value searched to fix any specific person: it's meant to catch a candidate
+# that nails the bulk (most sojourns are short) while badly missing the mean
+# (a few extreme values that Anderson-Darling, which weights every SORTED
+# point roughly equally, doesn't have to fit well to score fine overall).
+# Found because simulate_drawn() was silently under-generating events for
+# several people once HSMM-derived span durations got much more heavy-tailed
+# than the old 24h-threshold segmentation's -- see ROADMAP.md.
+
+
 def fit_positive(x, name_hint=""):
     """Fit lognormal / Weibull / gamma / gamma-body+GPD-tail to positive data.
 
-    Two selections are computed and both are kept on the returned dict:
+    Three selections are computed and kept on the returned dict:
 
       best_aic  -- the old rule. AIC is an aggregate fit measure dominated by
                    the bulk of the distribution (n=few hundred sojourns, and
                    90% of them are below the p90 threshold), so it will
                    happily pick a distribution whose tail is wrong as long as
                    the middle is good.
-      best_tail -- the new rule: lowest Anderson-Darling statistic, which is
-                   tail-sensitive by construction (see anderson_darling_stat).
+      best_tail -- lowest Anderson-Darling statistic, tail-sensitive by
+                   construction (see anderson_darling_stat).
+      best_mean_match -- lowest relative error against the empirical mean.
 
-    `best` (the one actually used for simulation) is best_tail. Both are
-    reported so a change in which distribution wins is auditable rather than
-    a silent internal decision -- this project's stated rule after the
-    dormancy-threshold incident (see README).
+    `best` (the one actually used for simulation) is best_tail UNLESS its
+    mean is off by more than MEAN_ERR_OVERRIDE_THRESHOLD, in which case
+    `best` falls back to best_mean_match and `mean_override` is set to True.
+    This matters specifically for simulation volume: simulate_drawn() draws
+    fresh span/dormancy durations from this fit every cycle, so the fit's
+    MEAN determines simulated total active time over a long run even if its
+    shape elsewhere is a good tail fit. All three selections and the
+    override flag are reported so this is auditable, not a silent decision
+    -- this project's stated rule after the dormancy-threshold incident (see
+    README).
     """
     x = np.asarray(x, float)
     x = x[np.isfinite(x) & (x > 0)]
     if len(x) < 15:
         return None
+    emp_mean = float(np.mean(x))
     out = {}
     for name, dist in CANDIDATE_DISTS.items():
         try:
@@ -300,12 +330,14 @@ def fit_positive(x, name_hint=""):
             ll = float(np.sum(dist.logpdf(x, *par)))
             if not np.isfinite(ll):
                 continue
+            fitted_mean = float(dist.mean(*par))
             out[name] = {
                 "params": [float(p) for p in par],
                 "aic": float(2 * len(par) - 2 * ll),
                 "ks": float(kstest(x, lambda v, p=par: dist.cdf(v, *p)).statistic),
                 "ad": anderson_darling_stat(x, dist, par),
                 "q_err_upper": upper_quantile_error(x, dist, par),
+                "mean_err": abs(fitted_mean - emp_mean) / max(emp_mean, 1e-9),
             }
         except Exception:
             continue
@@ -314,10 +346,17 @@ def fit_positive(x, name_hint=""):
 
     best_aic = min(out, key=lambda k: out[k]["aic"])
     best_tail = min(out, key=lambda k: out[k]["ad"])
+    best_mean_match = min(out, key=lambda k: out[k]["mean_err"])
+
+    mean_override = out[best_tail]["mean_err"] > MEAN_ERR_OVERRIDE_THRESHOLD
+    best = best_mean_match if mean_override else best_tail
+
     return {
-        "best": best_tail,
+        "best": best,
         "best_aic": best_aic,
         "best_tail": best_tail,
+        "best_mean_match": best_mean_match,
+        "mean_override": mean_override,
         "selection_changed": best_aic != best_tail,
         "fits": out,
         "n": int(len(x)),

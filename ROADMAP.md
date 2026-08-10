@@ -3,13 +3,16 @@
 Status: the descriptive model works and the generative model is now
 substantially better, not fixed. Adversarial AUC: 0.933 originally (7
 people) → ~0.96 on the current 12-person dataset → 0.951 after Priority 1
-items 1+2 (sojourn dependence, tail distribution — small effects) → **0.895**
-after Priority 2 (the two-state HSMM). That last drop is 6x bigger than the
-previous two fixes combined, and `n_active_days` — 4-8x every other feature
-for the entire rest of this document — dropped from 1st to 5th place. The
-HSMM is not fully converged for every person (see Resolved below) and two
-new features, `hour_conc` and `gap_p90`, are now what's left exposing the
-model; those are next, not a fourth attempt at the sojourn layer.
+items 1+2 (sojourn dependence, tail distribution — small effects) → 0.895
+after Priority 2 (the two-state HSMM) → **0.909** after fixing
+`simulate_drawn()`'s mean-matching bug (see Resolved below). Event-count
+accuracy improved substantially (mean |simulated − real| dropped from a
+regime where some people simulated at 15-30% of real count to 11.8% mean
+absolute error, several people now exact), but AUC ticked *up*, not down,
+and `gap_p90` is now more dominant than before (0.043, vs 0.028 pre-fix) —
+fixing under-generation was not the same fix as fixing `gap_p90`, and the
+two problems are now known to be separate. `hour_conc` and `gap_p90` remain
+what's left exposing the model; see Priority 2 for the root cause.
 
 ## What the evidence says
 
@@ -71,13 +74,40 @@ forward-backward, because soft EM for a Hawkes-modulated continuous-time
 semi-Markov chain needs smoothing distributions with no closed form here.
 
 **What's left, now that this landed:**
-- `hour_conc` and `gap_p90` are the new top two adversarial features (0.030
-  and 0.028), having been non-issues or minor issues throughout Priority 1.
-  Investigate before assuming this is more sojourn-layer work: circadian
-  concentration and gap shape are both things the *segmentation* changing
-  can disturb even if the Hawkes and duration fits are individually fine
-  (e.g. a span that now spans a full week has a flatter effective circadian
-  signature than several short spans would).
+- ~~simulate_drawn() under-generates events for several people post-HSMM.~~
+  **Resolved (partially) — see below.** Root cause was `fit_positive()`'s
+  Anderson-Darling selection not weighting the mean, fixed with a
+  mean-matching override. Event counts are now much closer to real, but this
+  did **not** fix `gap_p90`/`hour_conc` — see the next item, which is now
+  the real remaining problem.
+- `gap_p90` and `hour_conc` are still the top two adversarial features, and
+  `gap_p90` got *more* dominant after the under-generation fix (0.028 →
+  0.043), not less. Root-caused: this is not a marginal-distribution
+  accuracy problem, it's a temporal-density problem structural to
+  `simulate_drawn()`'s design — it draws span/dormancy durations
+  independently and, when the resulting event count overshoots, truncates
+  the array to the first `n_target` events. Truncating an over-long
+  sequence to match a *count* squeezes that many events into *less* real
+  time than the person actually used, which mechanically shrinks gap sizes
+  and inflates hour-of-day concentration. The clearest evidence: the three
+  people whose simulations hit `n_target` exactly on every one of 5 replicate
+  runs (Armin Ronacher, Hynek Schlawack, Andrey Rakhmatullin — i.e. the
+  truncation path, not the exhaustion path) also show the largest real-vs-
+  simulated `gap_p90` gaps (Hynek Schlawack: 5.53 real vs 3.22 simulated,
+  the single worst case in the dataset).
+  `simulate()` (Simulator B, self-consistent Ogata thinning, span end
+  emergent from silence) was tried as a fix, since it doesn't truncate
+  anything — but it isn't a safe drop-in for HSMM models: it needs a fixed
+  dormancy threshold `D` to decide span boundaries, and HSMM has no single
+  such threshold (the DP's transitions are a per-event MAP decision, not a
+  cutoff). Approximating with `D=24` (the old M4 convention) caused
+  self-exciting runaway for 4/12 people — up to 367,620 simulated events for
+  one person whose HSMM-fit alpha sits near the 0.92 cap — because
+  `simulate()`'s span length is unbounded/emergent, with no counterpart to
+  `viterbi_segment`'s `max_span_hours` cap. Not adopted this session.
+  Real fix is likely a hybrid: self-consistent generation (no truncation)
+  with an explicit span-length cap mirroring the DP's, so high-alpha people
+  can't run away. Flagged as next priority, not attempted here.
 - 3 of 12 people (Andrey Rakhmatullin, David Lord, Hynek Schlawack) hit the
   fragmentation guardrail before completing all 5 EM iterations. Their
   improvement was correspondingly smaller (Andrey Rakhmatullin: adversarial
@@ -89,10 +119,6 @@ semi-Markov chain needs smoothing distributions with no closed form here.
 - A proper per-breakpoint complexity penalty (PELT-style) fit from the data
   rather than the current fixed 0.5*ln(N) BIC formula might stabilise all
   12; untested.
-- simulate_drawn() under-generates events for several people post-HSMM
-  (e.g. Hynek Schlawack: 208-634 simulated vs 1417 real) -- the fitted
-  background rate mu, diluted by absorbing lower-density stretches into
-  longer spans, may need its own audit.
 
 ## Priority 3 — dataset
 
@@ -323,3 +349,62 @@ simulation code exists to test the model, and stays pointed at that.
   full convergence for 9/12 people, and a large, well-evidenced net
   improvement -- exactly the kind of result this repo tries to report
   accurately in both directions.
+
+- ~~simulate_drawn() under-generation, post-HSMM.~~ **Root cause found and
+  fixed for the mean-matching part; a second, deeper problem was found
+  underneath it and is not fixed.**
+
+  `fit_positive()` selects among candidate distributions by Anderson-Darling
+  statistic (tail-weighted goodness-of-fit, chosen in Priority 1 item 2
+  specifically to fix upper-quantile accuracy). AD does not weight the
+  *mean* -- it's a sorted-quantile-difference statistic, roughly equal
+  weight everywhere. For several people's HSMM-derived span durations (which
+  are more heavy-tailed than the old fixed-threshold spans, since the DP
+  consolidates what used to be several short spans into one skewed long
+  one), the AD-preferred distribution's mean was badly wrong even though its
+  tail shape looked fine: Hynek Schlawack's spans selected Weibull with
+  mean 0.43h fitted vs 1.62h empirical, a 73% error. `simulate_drawn()`
+  draws span/dormancy durations from these fits to decide how much total
+  active time to generate, so a wrong mean directly caused under-generation
+  (208-634 simulated vs 1417 real for that person).
+
+  Fix: `fit_positive()` now also fits `mean_err` per candidate (relative
+  error between the fitted distribution's mean and the empirical mean,
+  using a Monte Carlo estimate for `SplicedGPD` since it has no closed
+  form) and falls back from the AD-best candidate to the mean-error-best
+  candidate whenever the AD-best's `mean_err > 0.20` (`MEAN_ERR_OVERRIDE_THRESHOLD`,
+  a stated tolerance, not tuned to any one person). The override is
+  reported per-fit (`mean_override`, alongside the existing
+  `selection_changed`/`best_aic`/`best_tail` audit fields), same pattern as
+  every other selection change in this repo. Verified before the full rerun
+  by loading cached per-person fits directly: triggers correctly (Hynek
+  Schlawack span: weibull, mean_err 0.733 → gamma, mean_err 0.0; 5/6 spot-
+  checked people needed the override) and does *not* over-trigger on
+  already-well-matched cases (Chris Smith: gamma both before and after,
+  mean_err 0.0 throughout).
+
+  **Result on the full 12-person rerun** (same cached HSMM segmentations --
+  this only touches marginal fitting, not the expensive DP/EM step):
+
+  | | Mean abs. event-count error | Adversarial AUC | `gap_p90` | `hour_conc` |
+  |---|---|---|---|---|
+  | Before (post-HSMM, buggy mean) | large, some people 15-45% under | 0.895 | 0.028 (2nd) | 0.030 (1st) |
+  | After (mean-matching override) | 11.8% | **0.909** | **0.043 (1st)** | 0.015 (2nd) |
+
+  Event-count accuracy improved substantially and unambiguously: 3 of 12
+  people now hit their real event count exactly on every replicate run,
+  and the worst remaining case (David Lord) is -24% instead of the ~-75%
+  seen pre-fix. But AUC went *up*, not down, and `gap_p90` got *more*
+  dominant. That rules out the hypothesis that under-generation was the
+  cause of `gap_p90`/`hour_conc`'s rise -- it wasn't. Digging into *why*
+  `gap_p90` got worse surfaced the real mechanism, written up under
+  Priority 2's "what's left" above: `simulate_drawn()`'s truncate-to-
+  `n_target` step distorts temporal density independently of whether the
+  marginal means are right, and fixing the mean just made the truncation
+  path (rather than the exhaustion path) the more common one, which made
+  that distortion more visible, not less.
+
+  Reported the same way as every other result in this document: the fix is
+  real and worth keeping (event counts are the right thing to get right
+  regardless of what it does to one adversarial metric), but it did not
+  solve the problem it was originally suspected of causing.

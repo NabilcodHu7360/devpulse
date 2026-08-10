@@ -21,9 +21,10 @@ both how the simple version failed and what it took to fix it.
 | KS statistic, Poisson → Hawkes | 0.38–0.78 → 0.08–0.15 |
 | KS within active spans (best model) | 0.03 – 0.14 |
 | Adversarial AUC, M4 (fixed 24h threshold) | 0.951 (was 0.933) |
-| **Adversarial AUC, M5 (two-state HSMM)** | **0.895** |
+| Adversarial AUC, M5 (two-state HSMM) | 0.895 |
+| **Adversarial AUC, M5 + mean-matching fix** | **0.909** |
 
-That last row is the one that matters. A gradient-boosted classifier
+That AUC column is the one that matters. A gradient-boosted classifier
 separates simulated histories from real ones despite excellent goodness-of-fit
 statistics — less separably than it used to, though. The 0.933 → ~0.96 shift
 is mostly a dataset-size artifact (7 → 12 qualifying people since 0.933 was
@@ -36,9 +37,16 @@ proper two-state HSMM (`hsmm.py`, Priority 2) did far more: AUC to 0.895 and
 `n_active_days` from 1st to 5th place in feature importance, six times the
 combined movement of both sojourn-layer fixes. It is not fully converged for
 3 of the 12 people (a training instability, found and contained but not
-completely solved — see `ROADMAP.md` Resolved for the full, honest account),
-and two new features (`hour_conc`, `gap_p90`) are now what's left exposing
-the model. See `ROADMAP.md` Resolved for every comparison table.
+completely solved — see `ROADMAP.md` Resolved for the full, honest account).
+A follow-up fix to the sojourn-duration fitter (`fit_positive()` now checks
+that the selected distribution matches the empirical *mean*, not just its
+tail shape) substantially fixed under-generation of simulated events — but
+raised AUC slightly rather than lowering it, and made `gap_p90` (now the top
+feature, 0.043) *more* dominant, not less. That result ruled out
+under-generation as the cause of `gap_p90`/`hour_conc` and pointed at a
+different, structural cause in how `simulate_drawn()` truncates event
+counts — not yet fixed. See `ROADMAP.md` Resolved for every comparison
+table and the full root-cause writeup.
 
 The model went from a good *description* and a poor *generator* to a
 meaningfully better generator, and the gap between description and
@@ -217,6 +225,37 @@ HSMM (a single latent state driving Hawkes rate and both sojourn
 distributions together, rather than three separately-fit pieces) over a third
 cheap fix.
 
+**7. Fixing under-generation raised AUC instead of lowering it.**
+Post-HSMM, `simulate_drawn()` was under-generating events for several
+people (one: 208-634 simulated vs 1417 real). Root cause: `fit_positive()`
+selects by Anderson-Darling statistic, which is tail-weighted but doesn't
+specifically weight the *mean* — for HSMM's more heavy-tailed span
+durations, the AD-preferred distribution's mean was badly wrong even
+though its tail shape looked fine (one person: Weibull mean 0.43h fitted
+vs 1.62h empirical, 73% error), and `simulate_drawn()` uses that mean to
+decide how much total active time to generate. Fixed with a mean-matching
+override: fall back from the AD-best candidate to whichever candidate best
+matches the empirical mean when the AD-best's mean is off by more than
+20%, reported per-fit (`mean_override`) same as every other selection
+change in this repo. Event-count accuracy improved substantially (mean
+absolute error 11.8%, several people now exact) — but adversarial AUC went
+*up*, 0.895 → 0.909, and `gap_p90` became *more* dominant (0.028 → 0.043),
+not less. That result rules out under-generation as the cause of
+`gap_p90`/`hour_conc`, and digging into why surfaced a different,
+structural cause: `simulate_drawn()` truncates over-long simulated
+sequences to match the real event *count*, which squeezes that many events
+into less real time than the person actually used — shrinking gaps and
+inflating hour-of-day concentration regardless of whether the marginal
+means are right. The people whose simulations hit the truncation path on
+every replicate run are exactly the people with the worst `gap_p90` gaps.
+Switching to the self-consistent simulator (`simulate()`, which doesn't
+truncate) was tried as a fix and rejected: it needs a fixed dormancy
+threshold HSMM doesn't have, and approximating one caused self-exciting
+runaway (up to 367,620 simulated events for one person) for people whose
+HSMM-fit branching ratio sits near the cap, since that simulator has no
+span-length ceiling the way the DP does. Full account, comparison table,
+and the specific evidence chain in `ROADMAP.md` Resolved.
+
 ## Roadmap
 
 **Done: the two-state hidden semi-Markov model** (`hsmm.py`, negative result
@@ -226,19 +265,25 @@ dominant detection feature to 5th place. Not finished: 3 of 12 people don't
 fully converge even with the stabilising guards in place, and two new
 features (`hour_conc`, `gap_p90`) are now what exposes the model.
 
+**Also done: fixed `simulate_drawn()`'s under-generation** (negative result
+7 above) — a mean-matching override in `fit_positive()`. Event counts are
+much closer to real now, but this was not the cause of `gap_p90`/
+`hour_conc`'s rise; it ruled that hypothesis out and pointed at a deeper,
+structural cause instead (see below).
+
 **Next:**
+- `gap_p90`/`hour_conc` are now root-caused, not fixed: `simulate_drawn()`
+  truncates over-long simulated sequences to the real event count, which
+  compresses those events into less real time than actually elapsed,
+  distorting gap sizes and hour-of-day concentration independently of
+  whether the marginal distributions are accurate. The self-consistent
+  simulator (`simulate()`) avoids truncation but isn't safe for HSMM models
+  as-is — it needs an explicit span-length cap (mirroring the DP's
+  `max_span_hours`) before it can replace `simulate_drawn()`; not
+  implemented yet.
 - Work out why those specific 3 people's EM destabilises where the other 9
   don't, and whether a data-fit (rather than fixed BIC-formula) transition
   penalty stabilises all 12.
-- `hour_conc` and `gap_p90` becoming the top features post-HSMM needs
-  investigating before assuming it's more sojourn-layer work — a span that
-  now covers what used to be several separate active periods has a
-  different effective circadian signature, which could be a segmentation
-  side-effect rather than a new, independent defect.
-- `simulate_drawn()` under-generates events for several people post-HSMM
-  (e.g. one person: 208-634 simulated vs 1417 real commits) — likely the
-  fitted background rate diluting when lower-density stretches get absorbed
-  into longer consolidated spans.
 - The non-stationarity idea from Priority 1 item 3 (a contributor's
   dormancy distribution in year one differs from year five) is downgraded,
   not cancelled: it was only motivated by `n_active_days` staying high, and
