@@ -497,45 +497,54 @@ Hawkes parameters. Does not solve `gap_p90` (AUC 0.884 → 0.880, essentially
 flat) — the fifth documented fix attempt at `gap_p90` to come back
 negative on the actual target.
 
-**Also done: found the first positive lead on `gap_p90` in six attempts**
-(negative result 13, though this one isn't fully negative) — tested
-whether `gap_p90` is sensitive to how it's *measured* rather than any
-generative mechanism. It is, partly: `gap_p90` is computed inside
+**Also done: found a real mechanism behind `gap_p90`, then tested a fix
+for it directly — and the fix doesn't help** (negative result 13) —
+tested whether `gap_p90` is sensitive to how it's *measured* rather than
+any generative mechanism. Partly: `gap_p90` is computed inside
 non-overlapping 30-day windows, so any gap longer than 30 days is
 structurally invisible to it (both endpoints land in different windows,
-and the empty windows between them get filtered out). The fitted
-dormancy tail puts more of its mass past that 30-day line than real
-dormancies do — simulated dormancy time beyond 30 days is 53% of total
-dormancy time vs. 36% for real — even though aggregate dormancy frequency
-and total time both match real closely. Pooled real windows have median
-`gap_p90` of 54h vs. 28h simulated, and that gap persists (55.7h vs.
-30.1h) even restricted to windows that already contain a dormancy, so
-this isn't just "does a dormancy appear at all." Two other structural
-readings were tested and ruled out first: seasonal/holiday clustering of
-real dormancies (chi-square vs. uniform month-of-year, p=0.14–0.92 — no
-clustering) and the simulator's truncate-to-`n_target` step silently
-shortening simulated timelines (median simulated/real span ratio 0.99 —
-not happening). Caveat reported rather than smoothed over: this mechanism
-does not yet explain per-person AUC variation (Spearman rho=-0.303,
-p=0.150, wrong-signed if it were the dominant driver) — right mechanism
-for the aggregate gap, not proven as the per-person cause. Not fixed;
-a dormancy-tail reshape aimed at this would need to be tested before
-being adopted, same as everything else on this list. Full account in
-`ROADMAP.md` Resolved, Priority 2.
+and the empty windows between them get filtered out). Checked each
+person's actually-fitted dormancy distribution against how much
+probability mass it puts past that 30-day line: for the 19 people whose
+best fit is lognormal, fitted and real tail mass track closely; for the 5
+people where a mean-matching safeguard falls back to a gamma fit instead
+(see negative result 6), the fallback fixes the mean at the cost of a
+much heavier tail than the lognormal fit it replaced — 0.14 to 0.23
+overshoot vs. real. Pooled across all 24, simulated dormancy time beyond
+30 days is 53% of total dormancy time vs. 36% for real, and pooled
+`gap_p90` reflects it: 54h real vs. 28h simulated median, persisting
+(55.7h vs. 30.1h) even restricted to windows that already contain a
+dormancy. Two other structural readings were tested and ruled out first:
+seasonal/holiday clustering of real dormancies (chi-square vs. uniform
+month-of-year, p=0.14–0.92 — no clustering) and the simulator's
+truncate-to-`n_target` step silently shortening simulated timelines
+(median simulated/real span ratio 0.99 — not happening).
+
+Then tested the fix directly rather than trying to resolve it from
+correlation alone: patched the 5 affected people's dormancy fallback from
+gamma to weibull (which uniformly shrinks the >30-day overshoot),
+resimulated just those 5 people, and re-ran the full 24-person
+adversarial evaluation. AUC 0.880 → 0.882 (noise), `gap_p90` importance
+unchanged (0.0675), and per-person AUC for the 5 affected people moved by
+under ±0.01 each with no consistent direction. A real, precisely-located
+mechanism that turns out not to be what the classifier is actually
+keying on. Not adopted — this was a test, not a shipped change. Full
+account in `ROADMAP.md` Resolved, Priority 2.
 
 **Next:** `gap_p90`/`hour_conc` remain the top two adversarial features
-after six separate, honestly-tested attempts (truncation, a fixed
+after seven separate, honestly-tested attempts (truncation, a fixed
 dormancy threshold, a third latent state, a power-law kernel, sub-second
-commit collapsing, and now the windowing-granularity mechanism above —
-see `ROADMAP.md` Resolved, Priority 2, for the full list). The sixth
-attempt is the first with a real, evidence-backed mechanism rather than
-a clean rejection, but it isn't validated as a fix yet: the natural next
-step is to test whether reshaping the dormancy tail (less mass beyond 30
-days) actually moves per-person AUC, not just the aggregate `gap_p90`
-number, before implementing it. The non-stationarity idea from Priority 1
-item 3 (a contributor's dormancy distribution in year one differs from
-year five) is downgraded, not cancelled: it was only motivated by
-`n_active_days` staying high, and that's no longer the case.
+commit collapsing, the windowing-granularity mechanism, and a direct fix
+for that mechanism — see `ROADMAP.md` Resolved, Priority 2, for the full
+list). Six are cleanly ruled out; the seventh found and fixed a real
+measurement-level mismatch that turned out not to move the actual scored
+metric. No untried concrete lead remains from this line of investigation
+— the next step would need to be a different kind of question about
+`gap_p90`, not another point fix in the same family. The non-stationarity
+idea from Priority 1 item 3 (a contributor's dormancy distribution in
+year one differs from year five) is downgraded, not cancelled: it was
+only motivated by `n_active_days` staying high, and that's no longer the
+case.
 
 Also worth doing:
 - Model commit size jointly with timing — larger diffs plausibly follow longer

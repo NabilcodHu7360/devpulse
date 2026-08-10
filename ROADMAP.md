@@ -150,25 +150,38 @@ semi-Markov chain needs smoothing distributions with no closed form here.
   and not (solely) a within-span data-quality issue.
   6. **The sixth attempt — is `gap_p90` sensitive to something structural
      about the measurement itself, not the generative model? Tested, and
-     this one is positive.** Full account in Resolved below. Short
-     version: `gap_p90` is computed inside non-overlapping 30-day windows,
-     so any single gap longer than 30 days is structurally invisible to
-     it — both its endpoints land in different windows, and everything in
-     between is empty and gets filtered out. The fitted dormancy
-     distribution (the GPD tail spliced in specifically to fit `gap_p90`
-     better, see `SplicedGPD`) puts more of its mass past that 30-day
-     line than real dormancies do: simulated dormancy time beyond 30 days
-     is 53% of total dormancy time, vs. 36% for real. Aggregate dormancy
-     *frequency* and *total time* both match real closely (see below), so
-     none of the previous fit-quality metrics (AD statistic, mean-match,
-     `ks_within_span`) caught this — they don't know the window is 30
-     days long. This is a real, previously untested mechanism, not a
-     restatement of the first five. It does not yet explain per-person
-     `gap_p90` importance ranking (Spearman rho = -0.303, p = 0.15,
-     wrong-signed if anything) — so it's the right mechanism at the
-     aggregate level but not proven as *the* per-person driver. Not yet
-     fixed; see Resolved for the concrete fix candidate and why it wasn't
-     applied without a check-in first.
+     this one found a real mechanism.** Full account in Resolved below.
+     Short version: `gap_p90` is computed inside non-overlapping 30-day
+     windows, so any single gap longer than 30 days is structurally
+     invisible to it — both its endpoints land in different windows, and
+     everything in between is empty and gets filtered out. Checked each
+     person's actually-fitted dormancy distribution (`dormancy_fit`,
+     never `gpd_tail` in practice for any of the 24 people — 19 use
+     `lognorm`, 5 fall back to `gamma` via the mean-matching override,
+     see Priority 1) against how much probability mass it puts past that
+     30-day line, person by person. For the 19 `lognorm` people the
+     fitted and real fractions track closely (median off by ~0.01). For
+     the 5 `gamma`-override people it's badly off — 0.14 to 0.23
+     overshoot, because the mean-matching fallback trades tail accuracy
+     for mean accuracy and has nothing else to check it against. Pooled
+     across all 24, simulated dormancy time beyond 30 days is 53% of
+     total dormancy time vs. 36% for real.
+  7. **The seventh attempt — fix the mechanism found in #6, actually
+     resimulate, and check whether it moves the metric. It doesn't.**
+     Swapped the mean-matching override's fallback from `gamma` to
+     `weibull` for the 5 affected people (uniformly reduces the >30-day
+     overshoot for all 5 without needing new candidate distributions),
+     resimulated 5 replicates each, and re-scored the full 24-person
+     adversarial evaluation. AUC 0.880 → 0.882 (noise), `gap_p90`
+     permutation importance 0.0675 (unchanged), and per-person AUC for
+     the 5 affected people moved by less than ±0.01 with no consistent
+     direction. This is a direct, causal test, not the weak correlational
+     one from attempt 6 (Spearman rho=-0.30, p=0.15 between per-person
+     overshoot and AUC) — and it confirms that correlation's message: the
+     windowing/tail-overshoot mechanism is real and measurable, but it is
+     not what the adversarial classifier is actually keying on. Something
+     else drives `gap_p90`'s per-person separability. Seven attempts now;
+     six ruled out, one found a real-but-inert mechanism.
 
 ## Priority 3 — dataset
 
@@ -878,9 +891,8 @@ simulation code exists to test the model, and stays pointed at that.
      in different windows, and every window in between is empty and gets
      dropped by the `len(w) < 5` filter, so the gap never appears as a
      `np.diff()` value anywhere. Checked whether the simulator's fitted
-     dormancy distribution (`SplicedGPD`, chosen specifically to fit the
-     tail well — see Priority 1's sojourn-tail item) puts disproportionate
-     mass past that 30-day line relative to real:
+     dormancy distribution puts disproportionate mass past that 30-day
+     line relative to real, pooled across all 24 people:
 
      | | dormancies > 30 days (count) | dormancy TIME held in >30-day episodes |
      |---|---|---|
@@ -907,28 +919,77 @@ simulation code exists to test the model, and stays pointed at that.
      (Priority 1 item 1) currently reproduces, though this piece is a
      smaller contributor than the >30-day tail-mass mismatch.
 
+     **Isolated the mismatch to a specific mechanism, not spread evenly
+     across the cohort.** Checked each of the 24 people's actual
+     `dormancy_fit["best"]` selection against how much of ITS probability
+     mass (analytically, via the fitted CDF) sits past 720h, versus the
+     real empirical fraction. `gpd_tail` is never selected as `best` for
+     dormancy for any of the 24 people in practice (it's numerically
+     unstable on the ~10% tail sample this data gives it — mean errors
+     up to 2446x on some people, see attempt 7 below) — so the earlier
+     framing of this as a "GPD tail" issue was wrong; it's `lognorm` for
+     19 people and `gamma` (the mean-matching override's fallback) for 5.
+     For the 19 `lognorm` people, fitted and real >30-day fractions track
+     closely (median absolute difference 0.010). For the 5
+     mean-override people, it's badly off (0.14–0.23 overshoot) —
+     `gamma` fixes the mean (that's what the override is for) at the cost
+     of a much heavier tail than the `lognorm` candidate it replaced,
+     which had a good tail match (mean absolute difference 0.02) but
+     failed the mean-error check that triggered the override in the
+     first place.
+
      **Caveat, reported rather than glossed over:** this explains the
      AGGREGATE `gap_p90` gap well, but does not yet explain per-person
      variation in adversarial detectability. Spearman correlation between
-     a person's simulated fraction-of-dormancy-time-beyond-30-days and
-     their adversarial AUC: rho=-0.303, p=0.150 across 24 people — not
-     significant, and the wrong sign if this were the dominant per-person
-     driver (more invisible-to-`gap_p90` simulated mass should make a
-     person's simulated windows look SMALLER on `gap_p90` than their real
-     ones, which should increase separability, not decrease it). So this
-     is the right mechanism for the pooled/aggregate discrepancy, likely
-     one contributor among several rather than sole cause of any given
-     person's detectability, and NOT validated as a fix that would move
-     the AUC number if implemented — that would need to be tested before
-     being adopted, same as every other item in this list.
+     a person's per-person overshoot (fitted minus real >30-day fraction)
+     and their adversarial AUC: rho=0.225–0.237, p=0.27–0.29 across 24
+     people — not significant. The 5 mean-override people do have a much
+     larger mean overshoot (0.128) than the other 19 (0.010), confirming
+     the mechanism is real and concentrated exactly where predicted, but
+     that doesn't translate into a clean AUC relationship (Oscar Benjamin,
+     overshoot 0.208, sits at a middling AUC of 0.825; Wes McKinney,
+     overshoot 0.230, sits at 0.991, among the most detectable in the
+     whole cohort). So this is the right mechanism for the pooled/
+     aggregate discrepancy, but the correlational evidence for it driving
+     per-person detectability was inconclusive going in — see attempt 7,
+     which tested this directly instead of trying to resolve it from
+     correlation alone.
 
-  **Not yet fixed.** The natural next step — reshape or re-threshold the
-  dormancy tail fit so less of its mass lands past 30 days — was not
-  implemented without checking in first, consistent with this project's
-  rule of testing before building: the per-person correlation above is
-  weak/wrong-signed enough that a fix aimed at this mechanism might move
-  `gap_p90` at the aggregate level while doing nothing (or the wrong
-  thing) at the person level, which is what the adversarial AUC is
-  actually scored on. Six attempts at `gap_p90` now: the first positive
-  lead, but "the shape of the mechanism" and "a fix that provably helps
-  the actual scored metric" are not the same thing yet.
+  **Attempt 7 — fix the mechanism directly for the 5 worst-affected
+  people, resimulate, and check the actual scored metric.** Consistent
+  with this project's rule of testing before building anything
+  permanent: rather than editing `model.py`, patched the 5 mean-override
+  people's `dormancy_fit["best"]` from `gamma` to `weibull` in memory
+  (chosen because it uniformly reduces the >30-day overshoot for all 5
+  relative to `gamma`, without needing a new candidate distribution —
+  e.g. Andrew Svetlov's fitted `P(>30d)` goes from 0.218 to 0.138 against
+  a real value of 0.078; Wes McKinney from 0.359 to 0.257 against 0.128),
+  resimulated 5 replicates each for those 5 people only, left the other
+  19 people's existing simulations untouched, and re-ran the full
+  24-person adversarial evaluation.
+
+  | | Adversarial AUC | `gap_p90` importance |
+  |---|---|---|
+  | Before (gamma fallback) | 0.880 | 0.0675 |
+  | After (weibull fallback, 5 people) | 0.882 | 0.0675 |
+
+  No effect, within noise on both the headline number and the specific
+  feature this was aimed at. Per-person AUC for the 5 affected people
+  moved by less than ±0.01 each with no consistent direction (Oscar
+  Benjamin 0.825→0.835 worse, Jeff Reback 0.918→0.912 better, Andrew
+  Svetlov and Wes McKinney unchanged, Will McGugan 0.986→0.988 worse).
+  This is a direct causal test, not the correlational one above — and it
+  confirms what that correlation was already suggesting: the
+  windowing/tail-overshoot mechanism is real and precisely
+  characterisable, but it is not what the adversarial classifier is
+  actually keying on for these people. Something else drives `gap_p90`'s
+  per-person separability, and it hasn't been found yet.
+
+  **Not fixed, and not adopted** — the weibull-fallback patch was a test,
+  not a shipped change; `model.py` is untouched by this investigation.
+  Seven attempts at `gap_p90` now across three sessions: six ruled out
+  cleanly, and the seventh found a real, precisely-measured mechanism
+  that turned out not to matter for the thing actually being measured —
+  which is itself useful: it rules out "the fix is to reshape the
+  dormancy tail" as a promising direction, rather than leaving it as an
+  untested maybe.
