@@ -206,8 +206,19 @@ got bigger, not a clean rerun of the old pipeline on more data:**
 ## Priority 4 — model comparison, properly
 
 - Cross-validated likelihood on held-out time ranges, not just in-sample AIC.
-- Parameter uncertainty: profile likelihood or a bootstrap over spans. Every α
-  in this repo is a point estimate with no interval, which is a real gap.
+- ~~Parameter uncertainty: profile likelihood or a bootstrap over spans. Every
+  α in this repo is a point estimate with no interval, which is a real gap.~~
+  **Partially done — see Resolved.** Block-bootstrapped `model.py`'s Hawkes
+  `alpha`/`beta`/`mu` over spans for 4 of the 24 people (small/medium size
+  range, chosen for compute cost). CIs are real and usable — e.g. Wes
+  McKinney's alpha is tightly identified (95% CI width 0.028) while Mariusz
+  Felisiak's (the smallest tested person) is much less certain (width
+  0.099). This bootstraps `model.py`'s simpler fixed-24h-threshold Hawkes
+  fit specifically, NOT `hsmm.py`'s final converged parameters — the full
+  HSMM (Viterbi EM per replicate) was judged too expensive to bootstrap
+  given the per-fit costs measured in the warm-start sensitivity check
+  above. Still not done: the other 20 people, and any uncertainty measure
+  for the HSMM's own alpha (the one actually used for simulation).
 - ~~Sensitivity of every reported number to the 24h threshold. `model.py` has a
   `--sensitivity` flag; the results are not yet in the README.~~ **Stale as
   originally written, reframed and done — see Resolved.** `model.py`'s fixed
@@ -1069,3 +1080,65 @@ simulation code exists to test the model, and stays pointed at that.
   in. Not further pursued this round; flagged as a reason to treat
   Priority 4's bootstrap/profile-likelihood item as higher-value than
   previously scoped, not just "nice to have."
+
+- **Priority 4, parameter uncertainty: block bootstrap over spans for 4
+  people, giving real (if partial) confidence intervals where every
+  number in this repo was previously a bare point estimate.** Bootstraps
+  `model.py`'s fixed-24h-threshold Hawkes fit (`fit_hawkes_spans`), not
+  `hsmm.py`'s final converged parameters — stated up front, because it
+  matters: `hsmm.py`'s alpha (the one actually used for simulation) would
+  need re-running the Viterbi EM per bootstrap replicate, and the
+  warm-start timing work above already showed a single EM fit can run to
+  several minutes for larger people, making a full-EM bootstrap
+  infeasible at any usable replicate count in this session. This still
+  closes a real, previously-flagged gap (Priority 1 and 4 both note every
+  α here is a point estimate with no interval) for the simpler model.
+
+  First validated the approximation used to make this affordable at all:
+  the full `fit_hawkes_spans` tries 6 optimizer restarts (2 alpha-starts
+  × 3 beta-starts) specifically to avoid local optima, at a real cost —
+  24-29s per fit for the people tested. Checked whether a SINGLE
+  well-chosen restart (a0=0.4, b0=6.0) gives the same answer, on the 3
+  people about to be bootstrapped plus Sebastian Berg: identical `alpha`,
+  `beta`, `mu` to 3 decimal places in all 3 cases, ~7-9x faster (2.7-4.4s
+  vs 23.9-29.4s). Used the 1-restart version for bootstrap replicates
+  only; every other number in this repo still uses the full 6-restart
+  fit.
+
+  Block-bootstrapped SPANS (not individual events) with replacement —
+  spans are the natural resampling unit since events within a span are
+  highly dependent by construction (that dependence is the Hawkes
+  model's whole point), while spans themselves are the closer-to-
+  exchangeable unit. This ignores the AR(1) serial correlation between
+  consecutive spans (Priority 1 item 1) — a real simplification of what
+  "independent resampling unit" means here, noted rather than hidden. 40
+  replicates per person (77 for Sebastian Berg, an accounting quirk in
+  the checkpoint-resume script that over-ran the target — harmless, just
+  more replicates than planned), for 4 people spanning this cohort's
+  smaller half by event count (chosen for compute cost, not
+  representativeness of the full 24):
+
+  | person | n events | alpha point | alpha 95% CI | CI width |
+  |---|---|---|---|---|
+  | Mariusz Felisiak | 1,970 | 0.405 | [0.352, 0.451] | 0.099 |
+  | Sebastian Berg | 2,071 | 0.667 | [0.625, 0.696] | 0.071 |
+  | Ben Darnell | 2,560 | 0.554 | [0.513, 0.576] | 0.063 |
+  | Wes McKinney | 3,019 | 0.786 | [0.769, 0.797] | 0.028 |
+
+  Bootstrap mean tracks the point estimate closely for all 4 people and
+  all 3 parameters (alpha, beta, mu) — no sign of bootstrap bias. CI
+  width shrinks with more data as expected in direction, but not
+  proportionally: Wes McKinney's CI is ~3.5x tighter than Mariusz
+  Felisiak's despite only ~1.5x more events, meaning event count alone
+  doesn't predict how well-identified a given person's alpha is — some
+  people's data pins down the Hawkes parameters much more sharply than
+  others, for reasons not investigated further here (candidates: number
+  of spans specifically rather than raw events, or how much self-
+  excitation structure is actually present to estimate against).
+
+  **Not done: the other 20 people, and any interval for `hsmm.py`'s own
+  alpha** (the number this repo's headline claims and the adversarial
+  evaluation actually rest on). Scoped to 4 people and the simpler model
+  specifically for compute-cost reasons, checked in on that scope before
+  starting (see the exchange that led to this item), not discovered
+  partway through and quietly narrowed.

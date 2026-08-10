@@ -567,12 +567,41 @@ seed-invariant — real evidence that the "point estimate, no interval"
 gap in Priority 4 may include which local optimum EM landed in, not just
 sampling noise. Full account in `ROADMAP.md` Resolved, Priority 4.
 
+**Also done: a first, partial confidence interval on the Hawkes `alpha`
+this repo had only ever reported as a bare point estimate.** Block-
+bootstrapped `model.py`'s Hawkes fit over spans (resample spans with
+replacement, refit) for 4 people spanning this cohort's smaller half by
+event count. Validated the approximation first: the full fit uses 6
+optimizer restarts to avoid local optima at real cost (24-29s per fit);
+a single well-chosen restart gave an identical answer on all 3 people
+checked, ~7-9x faster, so that's what the 40 bootstrap replicates per
+person used (every other number in this repo still uses the full
+6-restart fit).
+
+| person | events | alpha point | alpha 95% CI | CI width |
+|---|---|---|---|---|
+| Mariusz Felisiak | 1,970 | 0.405 | [0.352, 0.451] | 0.099 |
+| Sebastian Berg | 2,071 | 0.667 | [0.625, 0.696] | 0.071 |
+| Ben Darnell | 2,560 | 0.554 | [0.513, 0.576] | 0.063 |
+| Wes McKinney | 3,019 | 0.786 | [0.769, 0.797] | 0.028 |
+
+Bootstrap mean tracks the point estimate closely for every person and
+parameter tested — no sign of bias. CI width shrinks with data size but
+not proportionally (Wes McKinney's is ~3.5x tighter than Mariusz
+Felisiak's on only ~1.5x more events), meaning some people's data
+identifies alpha much more sharply than others for reasons not yet
+investigated. Important scope limit, stated rather than glossed over:
+this bootstraps `model.py`'s simpler fixed-24h-threshold Hawkes fit, not
+`hsmm.py`'s own converged alpha (the number this repo's headline claims
+actually rest on) — a full-EM bootstrap was judged too expensive given
+the per-fit costs measured in the warm-start check above. Only 4 of 24
+people covered. Full account in `ROADMAP.md` Resolved, Priority 4.
+
 Also worth doing:
-- Parameter uncertainty (bootstrap or profile likelihood over spans) —
-  already flagged in Priority 4, now higher-value given the warm-start
-  finding above: every α in this repo is a point estimate with no
-  interval, and EM's seed-sensitivity means that interval should account
-  for local-optimum risk, not just sampling noise.
+- The other 20 people's Hawkes CIs, and some uncertainty measure for
+  `hsmm.py`'s own alpha specifically — the bootstrap above is a partial
+  answer to Priority 4's "every α is a point estimate" gap, not a
+  complete one.
 - Model commit size jointly with timing — larger diffs plausibly follow longer
   gaps, and the current model ignores marks entirely.
 - The 3 largest people in the expanded cohort (Ask Solem, Will McGugan,
