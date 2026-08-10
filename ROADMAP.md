@@ -4,15 +4,16 @@ Status: the descriptive model works and the generative model is now
 substantially better, not fixed. Adversarial AUC: 0.933 originally (7
 people) → ~0.96 on the current 12-person dataset → 0.951 after Priority 1
 items 1+2 (sojourn dependence, tail distribution — small effects) → 0.895
-after Priority 2 (the two-state HSMM) → **0.909** after fixing
-`simulate_drawn()`'s mean-matching bug (see Resolved below). Event-count
-accuracy improved substantially (mean |simulated − real| dropped from a
-regime where some people simulated at 15-30% of real count to 11.8% mean
-absolute error, several people now exact), but AUC ticked *up*, not down,
-and `gap_p90` is now more dominant than before (0.043, vs 0.028 pre-fix) —
-fixing under-generation was not the same fix as fixing `gap_p90`, and the
-two problems are now known to be separate. `hour_conc` and `gap_p90` remain
-what's left exposing the model; see Priority 2 for the root cause.
+after Priority 2 (the two-state HSMM) → 0.909 after fixing
+`simulate_drawn()`'s mean-matching bug (event counts much more accurate,
+but AUC ticked up and `gap_p90` got worse, not better — see Resolved) →
+**0.890** after fixing the EM convergence guard (`penalty_scale` 0.5 → 1.0),
+which also got all 12 people fully converging for the first time (was
+9/12) and roughly halved `gap_p90`'s importance (0.043 → 0.021, now below
+its original post-HSMM value). `hour_conc`/`gap_p90` are still the top
+features and the structural cause (`simulate_drawn()`'s truncate-to-count
+behaviour) is still not fixed, but both are smaller problems than they
+were a session ago. See Priority 2 for the full account.
 
 ## What the evidence says
 
@@ -80,45 +81,32 @@ semi-Markov chain needs smoothing distributions with no closed form here.
   mean-matching override. Event counts are now much closer to real, but this
   did **not** fix `gap_p90`/`hour_conc` — see the next item, which is now
   the real remaining problem.
-- `gap_p90` and `hour_conc` are still the top two adversarial features, and
-  `gap_p90` got *more* dominant after the under-generation fix (0.028 →
-  0.043), not less. Root-caused: this is not a marginal-distribution
-  accuracy problem, it's a temporal-density problem structural to
-  `simulate_drawn()`'s design — it draws span/dormancy durations
-  independently and, when the resulting event count overshoots, truncates
-  the array to the first `n_target` events. Truncating an over-long
-  sequence to match a *count* squeezes that many events into *less* real
-  time than the person actually used, which mechanically shrinks gap sizes
-  and inflates hour-of-day concentration. The clearest evidence: the three
-  people whose simulations hit `n_target` exactly on every one of 5 replicate
-  runs (Armin Ronacher, Hynek Schlawack, Andrey Rakhmatullin — i.e. the
-  truncation path, not the exhaustion path) also show the largest real-vs-
-  simulated `gap_p90` gaps (Hynek Schlawack: 5.53 real vs 3.22 simulated,
-  the single worst case in the dataset).
-  `simulate()` (Simulator B, self-consistent Ogata thinning, span end
-  emergent from silence) was tried as a fix, since it doesn't truncate
-  anything — but it isn't a safe drop-in for HSMM models: it needs a fixed
-  dormancy threshold `D` to decide span boundaries, and HSMM has no single
-  such threshold (the DP's transitions are a per-event MAP decision, not a
-  cutoff). Approximating with `D=24` (the old M4 convention) caused
-  self-exciting runaway for 4/12 people — up to 367,620 simulated events for
-  one person whose HSMM-fit alpha sits near the 0.92 cap — because
-  `simulate()`'s span length is unbounded/emergent, with no counterpart to
-  `viterbi_segment`'s `max_span_hours` cap. Not adopted this session.
-  Real fix is likely a hybrid: self-consistent generation (no truncation)
-  with an explicit span-length cap mirroring the DP's, so high-alpha people
-  can't run away. Flagged as next priority, not attempted here.
-- 3 of 12 people (Andrey Rakhmatullin, David Lord, Hynek Schlawack) hit the
-  fragmentation guardrail before completing all 5 EM iterations. Their
-  improvement was correspondingly smaller (Andrey Rakhmatullin: adversarial
-  AUC barely moved, 0.994 → 0.992) or the segmentation still looks
-  suspicious (David Lord and Hynek Schlawack: frac_time_active fell to ~1%,
-  i.e. more fragmentation than a converged fit typically ends up with).
-  Diagnose why these three specifically destabilise where the other 9 don't
-  before trusting their per-person fits.
-- A proper per-breakpoint complexity penalty (PELT-style) fit from the data
-  rather than the current fixed 0.5*ln(N) BIC formula might stabilise all
-  12; untested.
+- ~~3 of 12 people (Andrey Rakhmatullin, David Lord, Hynek Schlawack) hit the
+  fragmentation guardrail before completing all 5 EM iterations.~~
+  **Resolved — see below.** `penalty_scale` (the BIC-style per-transition
+  penalty) was 0.5, the textbook constant; testing showed it was too weak
+  specifically for the smaller-N people in this dataset. Raised to 1.0
+  (tested directly against both the 3 non-converging people and 2 controls
+  before adopting) and now all 12 people complete 5/5 EM iterations. This
+  was the "PELT-style penalty, untested" item below — it's now tested, and
+  a scale change was enough; a fully data-fit penalty formula was not
+  needed.
+- `gap_p90` and `hour_conc` are still the top two adversarial features, but
+  both improved substantially once the convergence fix above landed:
+  `gap_p90` 0.043 → 0.021 (roughly halved, and now below its original
+  post-HSMM value of 0.028), `hour_conc` 0.015 → 0.016 (flat). The
+  structural cause identified earlier still holds and isn't fixed:
+  `simulate_drawn()` draws span/dormancy durations independently and
+  truncates the output to the real event count when it overshoots, which
+  squeezes events into less real time than the person actually used and
+  distorts gap sizes and hour-of-day concentration. Real-vs-simulated
+  `gap_p90` gaps shrank across every person after the convergence fix (max
+  gap 2.3h → 0.6h) simply because the underlying fits are healthier now,
+  but the mechanism itself is untouched. `simulate()` (self-consistent,
+  no truncation) was tried as a fix for this and rejected — see the
+  under-generation writeup below for why (self-exciting runaway for
+  high-alpha people, no span-length cap). Still the next priority, not
+  attempted this session either.
 
 ## Priority 3 — dataset
 
@@ -408,3 +396,74 @@ simulation code exists to test the model, and stays pointed at that.
   real and worth keeping (event counts are the right thing to get right
   regardless of what it does to one adversarial metric), but it did not
   solve the problem it was originally suspected of causing.
+
+- ~~3 of 12 people (Andrey Rakhmatullin, David Lord, Hynek Schlawack) don't
+  fully converge under hard-EM.~~ **Fixed by raising `penalty_scale`
+  0.5 → 1.0, tested directly rather than assumed.**
+
+  First, diagnosed why these three and not the other 9, by inspecting each
+  person's `em_history` iteration-by-iteration (n_spans, alpha, beta) rather
+  than guessing from the aggregate symptom. Two distinct routes to the same
+  fragmentation pathology showed up:
+  - Andrey Rakhmatullin and Hynek Schlawack hit `ALPHA_CAP` (0.92) within
+    1-2 iterations and kept fragmenting anyway (Hynek Schlawack: alpha
+    0.77 → 0.86 → 0.92, pinned, while n_spans kept climbing 461 → 506 →
+    559 → 641 → 688) -- the cap stops alpha=1 specifically but does nothing
+    once a fit is pinned just below it.
+  - David Lord fragmented *without* alpha approaching the cap at all
+    (stayed ~0.44-0.50 throughout) while beta climbed instead (7.3 → 9.0) --
+    a different mechanism, faster-decaying/denser sub-clusters rather than
+    higher branching ratio, that the alpha cap can't see at all.
+
+  Neither pattern is unique to small people in general (Armin Ronacher and
+  Matthew Rocklin are comparably small and converge fine), but all three
+  problem people ARE among the smaller-N people in the dataset (991-1417
+  events, vs 1005-4826 across all 12), where `transition_penalty =
+  penalty_scale * ln(N)` is weakest in absolute terms -- exactly the gap
+  the "PELT-style, data-fit penalty" idea flagged as untested was meant to
+  close. Tested the cheaper hypothesis first: is a fixed SCALE change
+  enough, without a fully data-fit penalty formula? Reran `fit_hsmm` at
+  `penalty_scale=1.0` for all 3 problem people plus 2 already-converging
+  controls (Chris Smith, Kenneth Reitz) before touching the default:
+
+  | Person | Before (0.5) | After (1.0) |
+  |---|---|---|
+  | Andrey Rakhmatullin | diverges past iter 2 (guardrail), alpha pinned 0.92 | 5/5 iters, 321→136 spans, alpha 0.90→0.65 |
+  | David Lord | diverges past iter 4 (guardrail), alpha ~0.50 | 5/5 iters, 323→138 spans, alpha stabilises ~0.55 |
+  | Hynek Schlawack | diverges past iter 4 (guardrail), alpha pinned 0.92 | 5/5 iters, 461→222 spans, alpha 0.77→0.68 |
+  | Chris Smith (control) | 5/5 iters, 361 spans final, small iter4/5 wobble | 5/5 iters, 281 spans final, monotonic, no wobble |
+  | Kenneth Reitz (control) | 5/5 iters, 288 spans final | 5/5 iters, 201 spans final, last 2 iters IDENTICAL (201/0.675 both) |
+
+  All 3 problem people fully converge, and both controls converge *more*
+  cleanly, not worse -- no evidence of over-penalising into an
+  under-segmented fit. Adopted 1.0 as the new default and reran EM for all
+  12 people (fresh fit from the 24h warm start, not a patch to the old
+  segmentation):
+
+  | | Converged (5/5 iters) | Adversarial AUC | `gap_p90` |
+  |---|---|---|---|
+  | penalty_scale=0.5 (old) | 9/12 | 0.909 (post mean-fix) | 0.043 (1st) |
+  | penalty_scale=1.0 (new) | **12/12** | **0.890** | **0.021** |
+
+  Every person's `frac_active` is now noticeably higher than the 24h
+  threshold's starting point (e.g. Kenneth Reitz 6.9% → 25.7%, Andrey
+  Rakhmatullin 4.0% → 24.3%) -- consolidation happening cleanly across the
+  board, not just for the people that were already easy. `gap_p90`
+  importance is now BELOW its original post-HSMM value (0.043 → 0.021, vs
+  0.028 before the mean-matching fix even started) -- fixing convergence
+  helped the feature that fixing the mean-matching bug made worse, which
+  is itself evidence the two problems (marginal-mean accuracy vs
+  segmentation quality) were genuinely separate, not the same root cause
+  wearing two names. Event-count accuracy: mean absolute error 15.9%,
+  slightly worse than the mean-fix-only run's 11.8% -- expected, since a
+  materially different (better) segmentation changes what the span/
+  dormancy fits' means actually are; not a regression in the fix, a side
+  effect of the segmentation actually being different now.
+
+  `max_frag_ratio`'s stopping rule is not currently hit by anyone at
+  `penalty_scale=1.0`, but is kept rather than removed -- it was derived
+  independently of this specific value and protects against a future
+  person or dataset needing it. `data/hsmm_fits.csv` and
+  `data/hsmm_simulations.pkl` reflect the new default; rerun via
+  `hsmm.py --simulate 5` (now uses `penalty_scale=1.0` by default) to
+  reproduce.

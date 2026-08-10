@@ -124,15 +124,17 @@ def viterbi_segment(t, hk, profile, offset_h, span_fit, dormancy_fit,
     subtracted from base(i) every time a new span starts, exactly the
     per-changepoint complexity penalty classical changepoint-detection
     methods (e.g. PELT) use to stop a segmentation from overfitting by
-    adding breakpoints for free. fit_hsmm sets it to 0.5*ln(N) (BIC's
-    penalty-per-parameter, applied to N = the person's total event count) --
-    a standard formula, not tuned per person to suppress the instability.
-    On its own the alpha cap was not enough to stop fragmentation (it stopped
-    alpha=1 specifically, not the segmentation drifting toward it); adding
-    this penalty on top stabilised EM for some people across many iterations
-    but not all -- see fit_hsmm's docstring and ROADMAP.md for which, and
-    why n_iters still defaults to a conservative value rather than "iterate
-    to convergence".
+    adding breakpoints for free. fit_hsmm sets it to penalty_scale*ln(N)
+    (BIC's penalty-per-parameter form, applied to N = the person's total
+    event count), with penalty_scale=1.0 by default. On its own the alpha
+    cap was not enough to stop fragmentation (it stopped alpha=1
+    specifically, not the segmentation drifting toward it); adding this
+    penalty on top at the textbook constant (0.5) stabilised EM for 9 of 12
+    people but not all -- doubling penalty_scale to 1.0 (tested directly,
+    not searched) got the remaining 3 to converge too, without regressing
+    the other 9. See fit_hsmm's docstring and ROADMAP.md for the full
+    account of why a ln(N)-only penalty was too weak specifically for the
+    smaller-N people in this dataset.
     """
     n = len(t)
     mu, alpha, beta = hk["mu"], hk["alpha"], hk["beta"]
@@ -258,7 +260,7 @@ def fit_hawkes_warmstart(spans, profile, offset_h, hk0, maxiter=300, alpha_cap=A
 # ----------------------------------------------------------------------------
 
 def fit_hsmm(g, D_hours_init=24.0, n_iters=5, max_span_hours=MAX_SPAN_HOURS,
-            min_dormancy_hours=0.25, penalty_scale=0.5,
+            min_dormancy_hours=0.25, penalty_scale=1.0,
             max_frag_ratio=1.5):
     """Fit the two-state HSMM for one person's commit sequence.
 
@@ -279,17 +281,40 @@ def fit_hsmm(g, D_hours_init=24.0, n_iters=5, max_span_hours=MAX_SPAN_HOURS,
     makes the next E-step fragment further -- one person's span count grew
     149 -> 205 -> 370 -> 572 -> 606 over 5 iterations with NEITHER guard,
     frac_time_active collapsing from 3.7% to 0.07% and alpha pinned at 1.0.
-    With both guards, this stabilises for most people within a few
-    iterations -- but not all of them: it is a real mitigation, not a
-    complete fix, and max_frag_ratio below is the guardrail for the people
-    it doesn't fully stabilise.
+
+    penalty_scale was originally 0.5 (BIC's textbook per-parameter constant)
+    and left 3 of 12 people fragmenting despite the alpha cap: Andrey
+    Rakhmatullin and Hynek Schlawack hit ALPHA_CAP and kept fragmenting
+    anyway, while David Lord fragmented WITHOUT approaching the cap at all
+    (alpha stayed ~0.5, beta climbed instead -- a different route to the
+    same pathology, denser/faster-decaying sub-clusters rather than
+    higher branching ratio). All three are among the smaller-N people in
+    the dataset, where a penalty that only scales with ln(N) is weak
+    relative to the DP's per-breakpoint likelihood gain -- exactly the
+    "fixed formula vs data-fit penalty" question this docstring used to
+    flag as untested. Doubling to 1.0 was tested directly (not searched to
+    a decimal): re-ran fit_hsmm at 1.0 for all 3 non-converging people plus
+    3 already-converging ones (Chris Smith, Kenneth Reitz, as controls) --
+    all 3 problem people now complete 5/5 iterations with span count
+    *decreasing* monotonically and alpha well clear of the cap (Andrey
+    Rakhmatullin: 321->136 spans, alpha 0.90->0.65; David Lord: 323->138,
+    alpha stabilises ~0.55; Hynek Schlawack: 461->222, alpha 0.77->0.68),
+    and the 2 controls did not regress -- if anything both converged more
+    cleanly (Kenneth Reitz: final two iterations produce IDENTICAL span
+    count and alpha, 201/0.675, vs oscillating slightly at 0.5). Rerunning
+    all 12 at penalty_scale=1.0 got full 5/5 convergence for every person
+    (was 9/12) and adversarial AUC 0.909 -> 0.890, with gap_p90 importance
+    roughly halved (0.043 -> 0.021) -- see ROADMAP.md Resolved for the full
+    table. 1.0 is now the default; 0.5 is kept as the module's documented
+    starting point, not silently erased.
 
     max_frag_ratio is a stopping rule, not a modelling choice: if an
     iteration's span count exceeds max_frag_ratio times iteration 0's count,
-    EM stops and returns the LAST iteration before that happened. This bounds
-    the damage from whichever people the penalty doesn't stabilise, and is
-    reported per person (em_history's length vs n_iters requested) so it's
-    visible rather than silently capping quality.
+    EM stops and returns the LAST iteration before that happened. At
+    penalty_scale=1.0 this guardrail is not currently hit by any of the 12
+    people, but is kept as a stated last resort rather than removed, since
+    it was derived independently of this specific tuning and a future
+    person/dataset could still need it.
     """
     ts = g["author_ts"].values.astype(float)
     t = (ts - ts[0]) / 3600.0
@@ -383,11 +408,14 @@ def main():
                     help="floor below which a gap can never be scored as a "
                          "state transition -- prevents the EM's degenerate "
                          "fixed point (see viterbi_segment docstring).")
-    ap.add_argument("--penalty-scale", type=float, default=0.5,
+    ap.add_argument("--penalty-scale", type=float, default=1.0,
                     help="BIC-style per-transition penalty = penalty_scale * "
                          "ln(n_events) subtracted from the DP's score for "
                          "starting a new span -- a second stabiliser, see "
-                         "viterbi_segment's docstring.")
+                         "viterbi_segment's docstring. Was 0.5 (textbook BIC "
+                         "constant) until testing showed it left 3/12 people "
+                         "fragmenting; 1.0 gets all 12 to converge -- see "
+                         "fit_hsmm's docstring and ROADMAP.md.")
     ap.add_argument("--max-frag-ratio", type=float, default=1.5,
                     help="stop EM early for a person if span count exceeds "
                          "this multiple of the 24h-threshold count -- see "

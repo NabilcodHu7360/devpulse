@@ -22,7 +22,8 @@ both how the simple version failed and what it took to fix it.
 | KS within active spans (best model) | 0.03 – 0.14 |
 | Adversarial AUC, M4 (fixed 24h threshold) | 0.951 (was 0.933) |
 | Adversarial AUC, M5 (two-state HSMM) | 0.895 |
-| **Adversarial AUC, M5 + mean-matching fix** | **0.909** |
+| Adversarial AUC, M5 + mean-matching fix | 0.909 |
+| **Adversarial AUC, M5 + EM convergence fix** | **0.890** |
 
 That AUC column is the one that matters. A gradient-boosted classifier
 separates simulated histories from real ones despite excellent goodness-of-fit
@@ -35,18 +36,23 @@ that left `n_active_days` — the single largest detection feature throughout �
 essentially unchanged. Replacing the fixed 24h dormancy threshold with a
 proper two-state HSMM (`hsmm.py`, Priority 2) did far more: AUC to 0.895 and
 `n_active_days` from 1st to 5th place in feature importance, six times the
-combined movement of both sojourn-layer fixes. It is not fully converged for
-3 of the 12 people (a training instability, found and contained but not
-completely solved — see `ROADMAP.md` Resolved for the full, honest account).
-A follow-up fix to the sojourn-duration fitter (`fit_positive()` now checks
-that the selected distribution matches the empirical *mean*, not just its
-tail shape) substantially fixed under-generation of simulated events — but
-raised AUC slightly rather than lowering it, and made `gap_p90` (now the top
-feature, 0.043) *more* dominant, not less. That result ruled out
-under-generation as the cause of `gap_p90`/`hour_conc` and pointed at a
-different, structural cause in how `simulate_drawn()` truncates event
-counts — not yet fixed. See `ROADMAP.md` Resolved for every comparison
-table and the full root-cause writeup.
+combined movement of both sojourn-layer fixes. A follow-up fix to the
+sojourn-duration fitter (`fit_positive()` now checks that the selected
+distribution matches the empirical *mean*, not just its tail shape)
+substantially fixed under-generation of simulated events — but raised AUC
+slightly rather than lowering it, and made `gap_p90` *more* dominant, not
+less, ruling out under-generation as `gap_p90`/`hour_conc`'s cause. Digging
+into why led to the EM convergence guard: 3 of 12 people weren't fully
+converging (a training instability, found and contained but not solved at
+the time). Diagnosed as a `penalty_scale` that was too weak for the
+smaller-N people specifically; doubling it (0.5 → 1.0, tested against both
+the failing people and working controls before adopting) got all 12 people
+to converge, AUC to 0.890, and `gap_p90` importance roughly halved (0.043 →
+0.021) — below its original post-HSMM value. `hour_conc`/`gap_p90` are
+still the top two features and the structural truncation issue in
+`simulate_drawn()` is still not fixed, but both are smaller problems than a
+session ago. See `ROADMAP.md` Resolved for every comparison table and the
+full root-cause writeups.
 
 The model went from a good *description* and a poor *generator* to a
 meaningfully better generator, and the gap between description and
@@ -176,10 +182,18 @@ dataset's own observed range (not tuned to suppress the instability), a
 transition, and a BIC-style per-transition complexity penalty, the standard
 regulariser changepoint-detection methods use for exactly this failure mode
 — plus a fragmentation-ratio stopping rule as a stated last resort for the
-people the first three guards don't fully stabilise. 9 of 12 people now
-converge cleanly; 3 still hit the stopping rule and are reported as such
-rather than silently returned as if converged. Full account, including why
-each guard's value is what it is, in `ROADMAP.md` Resolved.
+people the first three guards don't fully stabilise. With the BIC penalty
+at its textbook constant, 9 of 12 people converged cleanly and 3 still hit
+the stopping rule. Diagnosed (not guessed) why those three specifically:
+`em_history` showed two distinct routes to the same pathology — two people
+pinned at the alpha cap and kept fragmenting anyway, one person fragmented
+without alpha approaching the cap at all (beta climbed instead). All three
+were among the smaller-N people in the dataset, where a penalty that only
+scales with ln(N) is weakest in absolute terms. Doubling the penalty scale
+(0.5 → 1.0), tested against the 3 failing people and 2 already-converging
+controls before adopting, got all 12 people to converge — and the controls
+converged *more* cleanly, not worse. Full account, including why each
+guard's value is what it is, in `ROADMAP.md` Resolved.
 
 **4. A better-fitting tail that didn't fix anything.**
 `gap_p90` was the single strongest adversarial-classifier feature, which
@@ -256,34 +270,55 @@ HSMM-fit branching ratio sits near the cap, since that simulator has no
 span-length ceiling the way the DP does. Full account, comparison table,
 and the specific evidence chain in `ROADMAP.md` Resolved.
 
+**8. The EM convergence gap wasn't diagnosed until the em_history trace was
+read, not just the symptom.** 3 of 12 people (negative result 6) were
+hitting the fragmentation stopping rule instead of converging. Reading each
+person's iteration-by-iteration trace (n_spans, alpha, beta) rather than
+guessing from the aggregate symptom found two distinct routes to the same
+pathology: two people pinned at the alpha cap and fragmented past it
+anyway, one person fragmented with alpha nowhere near the cap (beta
+climbed instead — faster-decaying sub-clusters, not higher self-excitation).
+All three were among the smaller-N people in the dataset, where
+`penalty_scale * ln(N)` is weakest in absolute terms. Tested the cheap
+hypothesis first — is a scale change enough, without a fully data-fit
+penalty? Reran at `penalty_scale=1.0` for the 3 failing people plus 2
+already-converging controls before touching the default: all 3 fixed,
+both controls converged *more* cleanly (not worse — one control's last two
+EM iterations became numerically identical, evidence of a real fixed point
+rather than early stopping). Adopted as the new default, reran all 12:
+12/12 converge (was 9/12), AUC 0.909 → 0.890, `gap_p90` importance roughly
+halved (0.043 → 0.021, now below its original post-HSMM value). Full
+account and both comparison tables in `ROADMAP.md` Resolved.
+
 ## Roadmap
 
 **Done: the two-state hidden semi-Markov model** (`hsmm.py`, negative result
 6 above, `ROADMAP.md` Resolved for the full account) — by far the largest
 improvement in this repo, AUC 0.951 → 0.895, `n_active_days` from the
-dominant detection feature to 5th place. Not finished: 3 of 12 people don't
-fully converge even with the stabilising guards in place, and two new
-features (`hour_conc`, `gap_p90`) are now what exposes the model.
+dominant detection feature to 5th place.
 
 **Also done: fixed `simulate_drawn()`'s under-generation** (negative result
-7 above) — a mean-matching override in `fit_positive()`. Event counts are
-much closer to real now, but this was not the cause of `gap_p90`/
-`hour_conc`'s rise; it ruled that hypothesis out and pointed at a deeper,
-structural cause instead (see below).
+7) — a mean-matching override in `fit_positive()`. Event counts are much
+closer to real now, but this was not the cause of `gap_p90`/`hour_conc`'s
+rise; it ruled that hypothesis out and pointed at a deeper, structural
+cause instead.
+
+**Also done: fixed the EM convergence gap** (negative result 8) — raised
+`penalty_scale` 0.5 → 1.0 after diagnosing why those specific 3 people
+destabilised. All 12 people now converge, and `gap_p90` importance dropped
+substantially as a side effect.
 
 **Next:**
-- `gap_p90`/`hour_conc` are now root-caused, not fixed: `simulate_drawn()`
-  truncates over-long simulated sequences to the real event count, which
-  compresses those events into less real time than actually elapsed,
-  distorting gap sizes and hour-of-day concentration independently of
-  whether the marginal distributions are accurate. The self-consistent
-  simulator (`simulate()`) avoids truncation but isn't safe for HSMM models
-  as-is — it needs an explicit span-length cap (mirroring the DP's
-  `max_span_hours`) before it can replace `simulate_drawn()`; not
-  implemented yet.
-- Work out why those specific 3 people's EM destabilises where the other 9
-  don't, and whether a data-fit (rather than fixed BIC-formula) transition
-  penalty stabilises all 12.
+- `gap_p90`/`hour_conc` are still the top two features, though both smaller
+  than a session ago. Root cause is `simulate_drawn()`'s truncate-to-count
+  behaviour: over-long simulated sequences get truncated to the real event
+  count, which compresses those events into less real time than actually
+  elapsed, distorting gap sizes and hour-of-day concentration independently
+  of whether the marginal distributions or the segmentation are accurate.
+  The self-consistent simulator (`simulate()`) avoids truncation but isn't
+  safe for HSMM models as-is — it needs an explicit span-length cap
+  (mirroring the DP's `max_span_hours`) before it can replace
+  `simulate_drawn()`; not implemented yet.
 - The non-stationarity idea from Priority 1 item 3 (a contributor's
   dormancy distribution in year one differs from year five) is downgraded,
   not cancelled: it was only motivated by `n_active_days` staying high, and

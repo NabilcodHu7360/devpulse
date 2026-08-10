@@ -1,13 +1,13 @@
-person,n,em_iters_completed,n_spans_final,frac_active_final,span_dist_before,span_dist_after,span_mean_override,dorm_dist_after,dorm_mean_override,span_dist_changed,dorm_dist_changed,span_rho,dormancy_rho,ks_within_span
-Kenneth Reitz,4826,5,288,0.2,,gamma,True,gamma,True,True,True,0.406,0.354,0.064
-Chris Smith,4615,5,361,0.306,,gamma,False,lognorm,False,False,False,0.317,0.268,0.059
-Aaron Meurer,3371,5,475,0.157,,gamma,True,lognorm,False,True,False,0.241,0.069,0.112
-Mateusz Paprocki,3086,5,407,0.105,,gamma,True,gamma,True,True,True,0.113,0.194,0.276
-Oscar Benjamin,2515,5,203,0.197,,gamma,False,gamma,True,False,True,0.305,0.361,0.057
-mwaskom,2231,5,333,0.127,,gamma,True,lognorm,False,True,False,0.105,0.215,0.146
-Armin Ronacher,1473,5,188,0.052,,gamma,True,lognorm,False,True,False,0.16,0.221,0.086
-Hynek Schlawack,1417,4,688,0.011,,gamma,True,weibull,False,True,False,-0.001,0.038,0.06
-S.Y. Lee,1205,5,161,0.089,,gamma,True,lognorm,False,True,False,0.265,0.115,0.044
-David Lord,1141,4,459,0.01,,gamma,True,lognorm,False,True,False,0.043,0.111,0.066
-Matthew Rocklin,1005,5,97,0.087,,gamma,True,gamma,True,True,True,-0.079,0.022,0.1
-Andrey Rakhmatullin,991,2,440,0.023,,gamma,True,lognorm,False,True,False,-0.02,0.113,0.118
+person,n,em_iters_completed,stopped_early,n_spans_0,n_spans_final,frac_active_0,frac_active_final,alpha_0,alpha_final,n_breakpoints_changed_last_iter,median_span_h,median_dormancy_h,span_dist,dorm_dist,span_rho,dormancy_rho,ks_within_span
+Aaron Meurer,3371,5,False,716,276,0.054,0.262,0.633,0.602,9,145.61,216.9,gamma,lognorm,0.18,0.37,0.115
+Andrey Rakhmatullin,991,5,False,321,136,0.04,0.243,0.904,0.653,1,57.75,220.3,gamma,lognorm,0.182,-0.032,0.123
+Armin Ronacher,1473,5,False,215,104,0.03,0.104,0.728,0.722,6,1.17,333.0,gamma,lognorm,0.208,0.397,0.095
+Chris Smith,4615,5,False,889,281,0.127,0.355,0.282,0.398,4,239.7,145.7,gamma,lognorm,0.319,0.396,0.062
+David Lord,1141,5,False,323,138,0.03,0.181,0.441,0.549,15,105.95,361.0,gamma,lognorm,0.28,0.082,0.08
+Hynek Schlawack,1417,5,False,461,222,0.031,0.211,0.77,0.684,9,5.03,285.7,gamma,lognorm,0.083,-0.05,0.109
+Kenneth Reitz,4826,5,False,643,201,0.069,0.257,0.683,0.675,0,212.91,170.8,gamma,gamma,0.399,0.601,0.07
+Mateusz Paprocki,3086,5,False,346,149,0.115,0.256,0.146,0.144,10,22.92,115.2,gamma,gamma,0.256,0.265,0.337
+Matthew Rocklin,1005,5,False,149,52,0.037,0.142,0.848,0.776,0,174.15,215.6,gamma,gamma,0.283,0.085,0.103
+Oscar Benjamin,2515,5,False,479,148,0.055,0.247,0.542,0.603,4,239.6,175.1,gamma,gamma,0.058,0.445,0.058
+S.Y. Lee,1205,5,False,204,83,0.056,0.171,0.515,0.569,0,35.21,203.8,gamma,lognorm,0.399,0.27,0.056
+mwaskom,2231,5,False,469,189,0.047,0.205,0.682,0.649,3,106.33,230.1,gamma,lognorm,0.177,0.366,0.143
