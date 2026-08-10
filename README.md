@@ -24,10 +24,13 @@ both how the simple version failed and what it took to fix it.
 | Adversarial AUC, M5 (two-state HSMM) | 0.895 |
 | Adversarial AUC, M5 + mean-matching fix | 0.909 |
 | Adversarial AUC, M5 + EM convergence fix | 0.890 |
-| **Adversarial AUC, 24 people / 45 repos, held out by person** | **0.884** |
+| Adversarial AUC, 24 people / 45 repos, held out by person | 0.884 |
+| **+ sub-second commit-collapsing fix (see below)** | **0.880** |
 
-That last row is not directly comparable to the ones above it — see below,
-it changed for two entangled reasons, not one.
+The last two rows aren't directly comparable to the ones above — see
+below, the number changed for entangled reasons, not one clean fix each
+time — and the very last row is barely different from the one above it: a
+real, worthwhile data-quality fix that didn't move this particular number.
 
 That AUC column is the one that matters. A gradient-boosted classifier
 separates simulated histories from real ones despite excellent goodness-of-fit
@@ -99,6 +102,32 @@ capped sample (0.884 across 14 different dominant repos, not a collapse),
 `gap_p90` is still the dominant feature and more clearly the next thing to
 work on, and the identity-resolution fix matters independently of any of
 this project's modelling questions. Full account in `ROADMAP.md` Resolved.
+
+The `ks_within_span` lead was followed up directly: implemented a
+power-law excitation kernel as an alternative to the exponential one and
+tested it on the worst-fit people. Falsified too — AIC improves slightly,
+but within-span KS barely moves, and both kernel families independently
+collapse to the same degenerate near-instantaneous-decay solution. That
+degeneracy was the real clue: these people's within-span gap histograms
+are cleanly bimodal, a spike of exact-zero-second gaps (multiple commits
+sharing one git author timestamp — 39% of Tim Graham's within-span gaps,
+17% of Sebastian Berg's) and then nothing until real human-paced gaps
+resume. Checked systematically, not just on the bad examples: fraction of
+sub-second gaps correlates with `ks_within_span` at ρ = 0.673, p = 0.0003
+across all 24 people — tighter than the correlation that started this
+whole thread. Same-second commits are almost certainly scripted or bulk
+operations, not typing speed. Fixed by collapsing them into one logical
+event before fitting (`model.collapse_simultaneous()`), which improves
+`ks_within_span` dramatically for the affected people (e.g. Sebastian
+Berg 0.344 → 0.073) and replaces degenerate near-infinite decay rates
+with sane, interpretable ones — a real fix, worth keeping on data-quality
+grounds alone. But adversarial AUC barely moves (0.884 → 0.880) and the
+per-person effect on `gap_p90` detectability is a genuine mixed bag (two
+of the four most-affected people got harder to detect, two got easier).
+Real fix, not the `gap_p90` fix. Five separate, honestly-tested mechanisms
+for `gap_p90` across three sessions are now ruled out this way — see
+`ROADMAP.md` Resolved, Priority 2, for the full list and what's left
+untried.
 
 The model went from a good *description* and a poor *generator* to a
 meaningfully better generator, and the gap between description and
@@ -394,6 +423,27 @@ Neither bug mattered at the old 10-repo scale; both were found by checking
 outputs for implausible results, not by auditing the resolution code in
 the abstract.
 
+**12. A real data-quality fix that doesn't solve the problem it was
+chasing.** The `ks_within_span`/`gap_p90` correlate (negative result 10)
+pointed at the excitation kernel. Implemented a power-law alternative to
+the exponential kernel and tested it directly on the worst-fit people —
+falsified: AIC improves marginally, KS barely moves, and both kernel
+families independently collapse to the same near-instantaneous-decay
+degenerate fit. That degenerate shape was the actual clue: these people's
+within-span gaps are cleanly bimodal, a spike of exact-zero-second gaps
+(same git author timestamp, up to 59% of one person's events) with
+nothing in between before real human-paced gaps resume — checked
+systematically (ρ = 0.673, p = 0.0003 across all 24 people, tighter than
+the correlation that started this thread), not assumed from a few
+examples. Fixed by collapsing same-second commits into one event before
+fitting. Dramatically improves `ks_within_span` and replaces degenerate
+beta values with sane ones — worth keeping on its own — but adversarial
+AUC barely moves (0.884 → 0.880) and the effect on individual people's
+`gap_p90` detectability is genuinely mixed, not secretly one-directional.
+Fifth documented `gap_p90` fix attempt across three sessions, fifth to
+come back negative on the actual target while still teaching something
+real along the way.
+
 ## Roadmap
 
 **Done: the two-state hidden semi-Markov model** (`hsmm.py`, negative result
@@ -436,20 +486,29 @@ fixed to hold out whole people. AUC 0.884 on the bigger, honestly-evaluated
 sample — not directly comparable to earlier numbers (two things changed
 at once: more/different data, and a real methodology fix that itself moved
 AUC from 0.917 to 0.884 on identical data) but the core modelling choices
-hold up, and `gap_p90` is unambiguously the next thing to work on.
+hold up.
 
-**Next:**
-- `gap_p90`/`hour_conc` are still the top two features, more clearly so
-  now that evaluation doesn't leak person identity (`gap_p90` importance
-  0.067 on the 24-person honest evaluation). The `ks_within_span`
-  correlation from negative result 10 is the live lead: try fitting the
-  excitation kernel non-parametrically instead of assuming exponential
-  decay (see "also worth doing" below, now promoted to the top candidate
-  rather than a someday item).
-- The non-stationarity idea from Priority 1 item 3 (a contributor's
-  dormancy distribution in year one differs from year five) is downgraded,
-  not cancelled: it was only motivated by `n_active_days` staying high, and
-  that's no longer the case.
+**Also done: fixed a real data-quality bug in the excitation fit**
+(negative result 12) — same-second commit timestamps (scripted/bulk
+commits) were dragging every affected person's fitted decay rate toward a
+degenerate near-instantaneous value. Collapsing them into one event per
+burst fixes `ks_within_span` dramatically and gives sane, interpretable
+Hawkes parameters. Does not solve `gap_p90` (AUC 0.884 → 0.880, essentially
+flat) — the fifth documented fix attempt at `gap_p90` to come back
+negative on the actual target.
+
+**Next:** `gap_p90`/`hour_conc` remain the top two adversarial features
+after five separate, honestly-tested fix attempts (truncation, a fixed
+dormancy threshold, a third latent state, a power-law kernel, sub-second
+commit collapsing — see `ROADMAP.md` Resolved, Priority 2, for the full
+list). None of the specific mechanisms tried so far are the cause. What
+hasn't been tried: treating this as a property of the adversarial feature
+itself — whether `gap_p90` is sensitive to something about real-vs-
+simulated calendar-time alignment that none of the five fixes touched —
+rather than looking for a sixth point fix. The non-stationarity idea from
+Priority 1 item 3 (a contributor's dormancy distribution in year one
+differs from year five) is downgraded, not cancelled: it was only
+motivated by `n_active_days` staying high, and that's no longer the case.
 
 Also worth doing:
 - Model commit size jointly with timing — larger diffs plausibly follow longer

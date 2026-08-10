@@ -18,14 +18,29 @@ real cause probably is (see Priority 2, "hybrid simulator, round 2"). A
 regime-duration hypothesis for `gap_p90` was tested directly and also
 rejected (checked before building anything) — see Priority 2, "regime
 clustering, tested and rejected". Priority 3 (dataset expansion, 10→45
-repos, 12→24 modelled people) then landed: **0.884** on the bigger,
-capped, more diverse cohort — but that number uses a fixed evaluation
-methodology (person-held-out, not window-held-out) as well as more data,
-and the two effects don't separate cleanly to a single delta; see
-Resolved for the controlled comparison that pulls them apart. A real
-identity-resolution bug was also found and fixed during the expansion,
-not a data quality problem this repo had needed to worry about at the
-old, smaller scale.
+repos, 12→24 modelled people) then landed: 0.884 on the bigger, capped,
+more diverse cohort — but that number uses a fixed evaluation methodology
+(person-held-out, not window-held-out) as well as more data, and the two
+effects don't separate cleanly to a single delta; see Resolved for the
+controlled comparison that pulls them apart. A real identity-resolution
+bug was also found and fixed during the expansion, not a data quality
+problem this repo had needed to worry about at the old, smaller scale.
+`ks_within_span`'s correlation with `gap_p90` pointed at the excitation
+kernel next; tested directly (power-law vs exponential) and that
+hypothesis is ALSO falsified — both kernel families independently
+degenerate to the same near-instantaneous-decay solution for the
+worst-fit people. The real cause was data, not model form: sub-second
+commit-timestamp collisions (scripted/bulk commits, not organic
+self-excitation), confirmed at rho=0.673, p=0.0003 across all 24 people.
+Fixed by collapsing same-second commits before fitting
+(`model.collapse_simultaneous`) — this fixes `ks_within_span` dramatically
+(e.g. Sebastian Berg 0.344 → 0.073) and gives every affected person a
+sane, finite excitation decay rate instead of a degenerate one, but
+**AUC barely moves** (0.884 → 0.880) and the per-person effect on
+`gap_p90`/adversarial detectability is a wash (2 of the 4 most-affected
+people got better, 2 got worse). Real fix, worth keeping on its own
+data-quality merits, does not solve `gap_p90` — see Resolved for the
+full account.
 
 ## What the evidence says
 
@@ -104,25 +119,40 @@ semi-Markov chain needs smoothing distributions with no closed form here.
   a scale change was enough; a fully data-fit penalty formula was not
   needed.
 - `gap_p90` and `hour_conc` are still the top two adversarial features, and
-  are now the last known open problem in the generative model. Improved
-  substantially once the convergence fix landed (`gap_p90` 0.043 → 0.021,
-  `hour_conc` flat), but two more targeted fix attempts this session both
-  failed to move it further, and one of them **falsifies the leading
-  hypothesis from the previous session** — see the "hybrid simulator,
-  round 2" writeup below for the full account. Current best understanding:
-  it is not the truncate-to-`n_target` step (tested directly, removing it
-  doesn't move `gap_p90`) and not a fixable choice of fixed dormancy
-  threshold for the self-consistent simulator (there isn't a valid one —
-  the DP's within-span/dormancy boundary is provably not reducible to a
-  single cutoff for this data, see below). Best remaining hypothesis,
-  untested: independent (even AR(1)-correlated) per-dormancy sampling from
-  one fitted marginal cannot reproduce genuine REGIME-level clustering of
-  extreme absences (a real multi-month quiet stretch behaving as one
-  correlated low-activity period, not one long i.i.d.-ish draw) the way
-  real developer behavior does. That would need a bigger change than a
-  simulator patch — a third latent state, or regime-duration modelling on
-  top of the existing two-state HSMM — and is flagged as future work, not
-  attempted this session.
+  remain the last known open problem in the generative model, despite five
+  separate, honestly-tested fix attempts across three sessions now, all
+  documented rather than quietly dropped:
+  1. Removing `simulate_drawn()`'s truncate-to-`n_target` step — no effect,
+     falsified the leading hypothesis at the time.
+  2. A fixed dormancy threshold for the self-consistent `simulate()` — no
+     valid threshold exists for this data (the DP's within-span/dormancy
+     boundary provably overlaps, not just "hasn't been tuned right").
+  3. Regime-duration clustering (a third latent state for correlated
+     absence runs) — tested BEFORE building it, and rejected: the
+     hypothesis predicts the opposite correlation from what the data shows
+     (Spearman rho = -0.48 against `gap_p90` mismatch, not positive).
+  4. A power-law excitation kernel instead of exponential — tested
+     directly on the worst-fit people, and rejected: AIC improves
+     slightly but within-span KS barely moves, and both kernel families
+     independently collapse to the same near-instantaneous-decay
+     degenerate solution, meaning kernel FORM isn't the problem.
+  5. Sub-second commit-timestamp collapsing (`collapse_simultaneous`) —
+     what attempt 4 actually led to: the degenerate kernel fits were
+     caused by scripted/bulk same-second commits, confirmed at
+     rho=0.673, p=0.0003 across all 24 people. Fixed, and it dramatically
+     improves `ks_within_span` (a real, worthwhile, keep-it fix) but
+     barely moves adversarial AUC (0.884 → 0.880) and has a genuinely
+     mixed per-person effect on `gap_p90` detectability. Real fix, wrong
+     problem.
+
+  Net position after all five: `gap_p90` is not a simulator-truncation
+  bug, not a missing latent state, not a kernel-shape misspecification,
+  and not (solely) a within-span data-quality issue. What's left
+  untested: whether it's a property of the ADVERSARIAL FEATURE ITSELF
+  (i.e. `gap_p90` may be sensitive to something structural about
+  real-vs-simulated calendar-time alignment that none of these five fixes
+  touch) rather than any specific mechanism tried so far — flagged for a
+  different kind of investigation next time, not another point fix.
 
 ## Priority 3 — dataset
 
@@ -705,3 +735,81 @@ simulation code exists to test the model, and stays pointed at that.
   the dataset grew past the point where it stayed invisible, and `gap_p90`
   is not solved by any of this -- it is, if anything, more clearly the
   right thing to work on next.
+
+- **Excitation kernel: tested and falsified, but the test led somewhere
+  real.** `ks_within_span`'s correlation with `gap_p90` (rho=0.62, p=0.03,
+  from the regime-clustering investigation above) pointed at the Hawkes
+  kernel. Implemented a power-law (Omori-Utsu) kernel as a direct
+  alternative to the exponential one -- no closed-form Markovian
+  recursion for a power-law kernel (unlike the exponential, it isn't
+  memoryless), so this is O(n^2) per span, fine for a diagnostic on a few
+  people, not adopted wholesale without checking cost.
+
+  Tested on the three worst ks_within_span people (Sebastian Berg 0.344,
+  Tim Graham 0.252, Charles Harris 0.245) plus a well-fit control (Adrian
+  Holovaty, 0.036). Result for every person tested, good and bad alike:
+  the exponential fit's beta was already degenerate (~9x10^8, i.e.
+  essentially instantaneous decay), and the power-law fit converged to an
+  equivalent degenerate shape (c -> 0, theta ~43, also concentrating all
+  excitation at dt=0). AIC favoured power-law by a few hundred nats (a
+  real, non-trivial improvement in likelihood) but KS barely moved
+  (Sebastian Berg 0.3441 -> 0.3424, Tim Graham 0.2517 -> 0.2531 -- actually
+  slightly worse). Two different kernel FAMILIES independently finding
+  the same degenerate shape is strong evidence the problem isn't which
+  smooth curve to fit -- it's that the data has something no smooth curve
+  can explain.
+
+  Checked the raw within-span gap histograms for the three bad people:
+  cleanly bimodal, not a gradual falloff. A spike of gaps under 0.001s
+  (39.0% of Tim Graham's within-span gaps, 16.7% of Sebastian Berg's,
+  10.5% of Charles Harris's), then literally nothing until real human-paced
+  gaps resume around 2-10s+. Since git commit timestamps have 1-second
+  resolution, "gap under 0.001s" means LITERALLY THE SAME SECOND -- many
+  commits sharing one author timestamp, the signature of scripted/bulk
+  commits, rebases, or import tooling, not fast human typing. Checked this
+  systematically rather than trusting three examples: fraction of
+  sub-1-second within-span gaps correlates with `ks_within_span` at
+  **rho=0.673, p=0.0003 across all 24 people** -- tighter and more
+  significant than the `ks_within_span`/`gap_p90` correlation that started
+  this whole investigation.
+
+  Fixed with `model.collapse_simultaneous()`: commits within 1.0s of each
+  other (the gap in the histogram itself, not a searched value) are merged
+  into one logical event, first-timestamp-wins, before any point-process
+  fitting. Wired into both `build_person_model()` and `fit_hsmm()`.
+  `n_simultaneous_merged` reported per person in `data/hsmm_fits.csv`, same
+  transparency convention as every other data-quality flag in this repo
+  (`squash_fraction`, `stopped_early`, `mean_override`, ...). Every one of
+  the 24 people had at least a few merges (3 for Adrian Holovaty, up to
+  2347 -- 59% of his events -- for Tim Graham), confirming this is a real,
+  broadly-present artifact, not three unlucky examples: 6589 events merged
+  across the cohort.
+
+  **Effect, refitting all 24 people with the fix:**
+
+  | | `ks_within_span` (4 worst-affected) | Adversarial AUC | `gap_p90` |
+  |---|---|---|---|
+  | Before | 0.344 / 0.252 / 0.245 / 0.191 | 0.884 | 0.067 (1st) |
+  | After | 0.073 / 0.061 / 0.043 / 0.074 | **0.880** | 0.069 (1st) |
+
+  `ks_within_span` improved 70-83% for the four worst-affected people, and
+  every affected person's fitted beta moved from a degenerate near-infinite
+  value to a sane, interpretable decay rate -- a real, worthwhile fix on
+  its own terms, independent of whether it helps the adversarial test.
+  Adversarial AUC and `gap_p90` importance are both flat within noise.
+  Per-person effect on the four worst-affected people is a genuine
+  mixed bag, not a wash that's secretly one-directional: Charles Harris
+  (adversarial AUC 0.835 -> 0.793) and Mariusz Felisiak (0.892 -> 0.856)
+  got LESS detectable; Sebastian Berg (0.928 -> 0.940) and Tim Graham
+  (0.938 -> 0.973) got MORE detectable. Reported exactly this way rather
+  than rounded to "no effect" or oversold as "mixed evidence of promise" --
+  it is a real fix for a real, independently-worth-fixing data problem,
+  and it does not solve `gap_p90`.
+
+  This is the fifth documented fix attempt at `gap_p90` across three
+  sessions (see Priority 2's "what's left" above for the full list). The
+  investigation chain itself is the useful output here even without a
+  fix: three specific, previously-plausible mechanisms (truncation, a
+  missing latent state, kernel misspecification) are now ruled out with
+  direct tests, not just untried guesses, and a real unrelated bug got
+  fixed along the way.

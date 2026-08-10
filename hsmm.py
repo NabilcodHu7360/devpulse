@@ -264,6 +264,13 @@ def fit_hsmm(g, D_hours_init=24.0, n_iters=5, max_span_hours=MAX_SPAN_HOURS,
             max_frag_ratio=1.5):
     """Fit the two-state HSMM for one person's commit sequence.
 
+    Event timestamps are passed through model.collapse_simultaneous() first
+    -- runs of same-second commits (scripted/bulk commits, rebases, import
+    tooling; see that function's docstring) are collapsed to one event each,
+    same as model.build_person_model() does, so the excitation kernel fits
+    the person's actual pacing rather than being dragged toward
+    near-instantaneous decay by a burst that isn't part of the same process.
+
     Iteration 0 is exactly model.build_person_model()'s fixed-24h-threshold
     fit -- the warm start. Each subsequent iteration re-segments (E-step,
     viterbi_segment, with a BIC-style transition_penalty = penalty_scale *
@@ -317,6 +324,7 @@ def fit_hsmm(g, D_hours_init=24.0, n_iters=5, max_span_hours=MAX_SPAN_HOURS,
     person/dataset could still need it.
     """
     ts = g["author_ts"].values.astype(float)
+    ts, n_merged = M.collapse_simultaneous(ts)
     t = (ts - ts[0]) / 3600.0
     t = np.maximum.accumulate(t + np.arange(len(t)) * 1e-9)
     transition_penalty = penalty_scale * np.log(max(len(t), 2))
@@ -385,7 +393,7 @@ def fit_hsmm(g, D_hours_init=24.0, n_iters=5, max_span_hours=MAX_SPAN_HOURS,
         "span_rho": span_dep["rho"], "dormancy_rho": dorm_dep["rho"],
         "D_hours": d_floor, "T": float(t[-1]),
         "spans": spans, "dormancies": dorm, "span_durations": sdur,
-        "t": t, "em_history": history,
+        "t": t, "em_history": history, "n_simultaneous_merged": n_merged,
     }
 
 
@@ -456,6 +464,7 @@ def main():
         rows.append({
             "person": person,
             "n": len(m["t"]),
+            "n_simultaneous_merged": m["n_simultaneous_merged"],
             "em_iters_requested": args.em_iters,
             "em_iters_completed": n_completed,
             "stopped_early": stopped_early,

@@ -1,25 +1,25 @@
-person,n_windows,auc
-Adrian Holovaty,293,0.76
-Charles Harris,1069,0.835
-Ben Darnell,505,0.846
-Oscar Benjamin,484,0.856
-Alex Gaynor,982,0.86
-Chris Smith,758,0.861
-Armin Ronacher,527,0.871
-Michael Waskom,485,0.88
-Elliott Sales de Andrade,722,0.886
-Mariusz Felisiak,639,0.892
-Jeff Forcier,767,0.895
-Thomas A Caswell,862,0.895
-Aaron Meurer,751,0.896
-Paul Kehrer,623,0.909
-Jeff Reback,500,0.92
-Sebastian Berg,550,0.928
-jbrockmendel,619,0.928
-Tim Graham,709,0.938
-Antony Lee,770,0.953
-Wes McKinney,305,0.976
-Andrew Svetlov,498,0.98
-Will McGugan,545,0.983
-Tom Christie,593,0.992
-Ask Solem,505,0.998
+person,auc
+Adrian Holovaty,0.771
+Charles Harris,0.793
+Ben Darnell,0.794
+Oscar Benjamin,0.825
+Alex Gaynor,0.831
+Armin Ronacher,0.846
+Jeff Forcier,0.856
+Mariusz Felisiak,0.856
+Michael Waskom,0.856
+Thomas A Caswell,0.881
+Chris Smith,0.887
+Paul Kehrer,0.902
+Elliott Sales de Andrade,0.904
+Aaron Meurer,0.913
+Jeff Reback,0.918
+jbrockmendel,0.935
+Sebastian Berg,0.94
+Antony Lee,0.954
+Andrew Svetlov,0.963
+Tim Graham,0.973
+Will McGugan,0.986
+Wes McKinney,0.991
+Tom Christie,0.993
+Ask Solem,0.998

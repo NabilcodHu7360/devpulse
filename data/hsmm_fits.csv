@@ -1,25 +1,25 @@
-person,dominant_repo,n,em_iters_requested,em_iters_completed,stopped_early,n_spans_0,n_spans_final,frac_active_0,frac_active_final,alpha_0,alpha_final,median_span_h,median_dormancy_h,span_dist,dorm_dist,span_rho,dormancy_rho,ks_within_span
-Ask Solem,celery/celery,8277,2,2,False,597,189,0.258,0.598,0.897,0.84,263.45,94.6,gamma,lognorm,0.194,0.189,0.185
-Will McGugan,Textualize/textual,8158,1,1,False,631,201,0.255,0.493,0.843,0.795,239.71,75.2,gamma,gamma,0.167,0.486,0.145
-Tim Graham,django/django,6332,2,2,False,899,311,0.119,0.317,0.381,0.375,147.22,121.4,gamma,lognorm,0.694,0.534,0.252
-jbrockmendel,pandas-dev/pandas,5846,3,3,False,741,218,0.277,0.583,0.484,0.465,266.26,74.0,gamma,lognorm,0.392,0.423,0.067
-Jeff Forcier,fabric/fabric,5426,3,3,False,694,311,0.057,0.205,0.577,0.704,44.44,220.2,gamma,lognorm,0.116,0.324,0.115
-Alex Gaynor,pyca/cryptography,4802,3,3,False,1237,367,0.109,0.452,0.368,0.393,241.9,154.2,gamma,lognorm,0.267,0.28,0.059
-Chris Smith,sympy/sympy,4644,5,5,False,898,287,0.127,0.356,0.283,0.399,236.2,147.6,gamma,lognorm,0.338,0.432,0.063
-Armin Ronacher,pallets/werkzeug,4153,5,5,False,521,196,0.071,0.219,0.608,0.638,138.82,230.3,gamma,lognorm,0.266,0.492,0.073
-Antony Lee,matplotlib/matplotlib,4047,5,5,False,885,255,0.164,0.46,0.4,0.444,270.88,111.7,gamma,lognorm,0.267,0.475,0.06
-Tom Christie,encode/django-rest-framework,3995,5,5,False,662,261,0.078,0.284,0.796,0.721,165.86,189.4,gamma,lognorm,0.31,0.333,0.117
-Andrew Svetlov,aio-libs/aiohttp,3934,5,5,False,503,130,0.118,0.332,0.638,0.651,272.26,112.3,weibull,gamma,0.098,0.158,0.102
-Thomas A Caswell,matplotlib/matplotlib,3827,5,5,False,1011,291,0.096,0.466,0.564,0.507,240.92,163.9,gamma,lognorm,0.163,0.311,0.059
-Aaron Meurer,sympy/sympy,3673,5,5,False,772,291,0.059,0.288,0.642,0.61,159.18,217.0,gamma,lognorm,0.163,0.35,0.118
-Adrian Holovaty,django/django,3536,5,5,False,316,114,0.094,0.228,0.667,0.685,173.45,196.1,gamma,lognorm,0.518,0.736,0.036
-Paul Kehrer,pyca/cryptography,3507,5,5,False,709,249,0.103,0.359,0.556,0.587,191.33,211.8,gamma,lognorm,0.268,0.404,0.066
-Charles Harris,numpy/numpy,3354,5,5,False,1074,377,0.06,0.319,0.106,0.095,166.78,232.7,gamma,lognorm,0.005,0.116,0.245
-Elliott Sales de Andrade,matplotlib/matplotlib,3184,5,5,False,721,216,0.115,0.427,0.414,0.446,245.27,148.4,weibull,lognorm,0.239,0.465,0.05
-Mariusz Felisiak,django/django,3037,5,5,False,851,246,0.079,0.478,0.389,0.357,233.5,130.6,gamma,lognorm,0.417,0.158,0.191
-Wes McKinney,pandas-dev/pandas,3025,5,5,False,266,110,0.069,0.145,0.786,0.772,216.99,153.3,gamma,gamma,0.673,0.531,0.059
-Jeff Reback,pandas-dev/pandas,2829,5,5,False,600,168,0.186,0.468,0.032,0.03,259.85,100.0,gamma,gamma,0.454,0.481,0.147
-Ben Darnell,tornadoweb/tornado,2666,5,5,False,597,421,0.043,0.098,0.564,0.635,10.34,146.7,gamma,lognorm,0.213,0.302,0.045
-Oscar Benjamin,sympy/sympy,2523,5,5,False,487,151,0.045,0.208,0.483,0.575,240.62,179.9,gamma,gamma,0.171,0.729,0.057
-Sebastian Berg,numpy/numpy,2433,5,5,False,640,266,0.059,0.239,0.164,0.154,25.15,192.4,gamma,lognorm,0.401,0.235,0.344
-Michael Waskom,mwaskom/seaborn,2408,5,5,False,508,204,0.052,0.22,0.677,0.644,113.19,222.4,gamma,lognorm,0.163,0.345,0.139
+person,dominant_repo,n,n_simultaneous_merged,em_iters_requested,em_iters_completed,stopped_early,n_spans_0,n_spans_final,frac_active_0,frac_active_final,alpha_0,alpha_final,median_span_h,median_dormancy_h,span_dist,dorm_dist,span_rho,dormancy_rho,ks_within_span
+Will McGugan,Textualize/textual,8034,124,1,1,False,631,201,0.255,0.493,0.847,0.796,239.71,75.2,gamma,gamma,0.167,0.486,0.144
+Ask Solem,celery/celery,7513,764,1,1,False,597,246,0.258,0.507,0.889,0.834,145.5,93.8,gamma,lognorm,0.305,0.05,0.132
+jbrockmendel,pandas-dev/pandas,5818,28,3,3,False,741,219,0.277,0.583,0.483,0.465,267.52,73.0,gamma,lognorm,0.368,0.415,0.067
+Jeff Forcier,fabric/fabric,5139,287,3,3,False,694,300,0.057,0.215,0.587,0.708,55.45,235.1,gamma,lognorm,0.12,0.34,0.096
+Alex Gaynor,pyca/cryptography,4770,32,3,3,False,1237,368,0.109,0.45,0.367,0.393,241.59,154.3,gamma,lognorm,0.279,0.279,0.056
+Chris Smith,sympy/sympy,4598,46,5,5,False,898,287,0.127,0.357,0.287,0.4,238.94,147.6,gamma,lognorm,0.337,0.433,0.06
+Armin Ronacher,pallets/werkzeug,4109,44,5,5,False,521,195,0.071,0.223,0.606,0.638,140.77,238.0,gamma,lognorm,0.312,0.404,0.071
+Antony Lee,matplotlib/matplotlib,3992,55,5,5,False,885,255,0.164,0.461,0.395,0.442,270.88,111.7,gamma,lognorm,0.267,0.478,0.058
+Tim Graham,django/django,3985,2347,2,2,False,899,284,0.119,0.35,0.659,0.568,222.7,118.6,gamma,lognorm,0.715,0.484,0.061
+Tom Christie,encode/django-rest-framework,3977,18,5,5,False,662,261,0.078,0.284,0.795,0.72,165.86,189.4,gamma,lognorm,0.31,0.333,0.115
+Andrew Svetlov,aio-libs/aiohttp,3732,202,5,5,False,503,130,0.118,0.333,0.64,0.646,268.84,112.3,weibull,gamma,0.153,0.157,0.075
+Thomas A Caswell,matplotlib/matplotlib,3725,102,5,5,False,1011,290,0.096,0.468,0.556,0.501,242.14,164.1,gamma,lognorm,0.18,0.316,0.048
+Adrian Holovaty,django/django,3533,3,5,5,False,316,114,0.094,0.228,0.667,0.685,173.45,196.1,gamma,lognorm,0.518,0.736,0.037
+Paul Kehrer,pyca/cryptography,3498,9,5,5,False,709,249,0.103,0.359,0.556,0.587,191.33,211.8,gamma,lognorm,0.268,0.404,0.065
+Aaron Meurer,sympy/sympy,3434,239,5,5,False,772,290,0.059,0.289,0.634,0.624,166.51,217.1,gamma,lognorm,0.181,0.349,0.105
+Elliott Sales de Andrade,matplotlib/matplotlib,3094,90,5,5,False,721,216,0.115,0.427,0.412,0.444,245.27,148.4,weibull,lognorm,0.239,0.465,0.035
+Charles Harris,numpy/numpy,3041,313,5,5,False,1074,364,0.06,0.338,0.237,0.369,189.68,233.0,gamma,lognorm,0.041,0.119,0.043
+Wes McKinney,pandas-dev/pandas,3019,6,5,5,False,266,110,0.069,0.145,0.786,0.772,216.99,153.3,gamma,gamma,0.673,0.531,0.059
+Jeff Reback,pandas-dev/pandas,2746,83,5,5,False,600,168,0.186,0.469,0.116,0.238,262.89,99.2,gamma,gamma,0.437,0.635,0.028
+Ben Darnell,tornadoweb/tornado,2560,106,5,5,False,597,420,0.043,0.098,0.554,0.622,11.85,147.1,gamma,lognorm,0.23,0.288,0.034
+Oscar Benjamin,sympy/sympy,2405,118,5,5,False,487,152,0.045,0.208,0.47,0.567,240.55,184.7,gamma,gamma,0.129,0.725,0.031
+Michael Waskom,mwaskom/seaborn,2264,144,5,5,False,508,204,0.052,0.22,0.679,0.637,119.14,222.4,gamma,lognorm,0.184,0.319,0.098
+Sebastian Berg,numpy/numpy,2071,362,5,5,False,640,251,0.059,0.267,0.667,0.549,71.33,207.9,gamma,lognorm,0.411,0.239,0.073
+Mariusz Felisiak,django/django,1970,1067,5,5,False,851,256,0.079,0.475,0.405,0.329,240.84,123.3,gamma,lognorm,0.43,0.059,0.074

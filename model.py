@@ -212,6 +212,46 @@ def prof_integral(profile, a, b, offset_h):
 
 
 # ----------------------------------------------------------------------------
+# timestamp collapsing
+# ----------------------------------------------------------------------------
+
+SIMULTANEOUS_TOL_S = 1.0
+# Found via the Priority-3-expansion excitation-kernel investigation (see
+# ROADMAP.md): several people's within-span KS badly failed, a power-law
+# kernel didn't fix it (AIC improved, KS barely moved -- both kernel families
+# independently collapsed to the same near-instant-decay degenerate fit), and
+# the actual cause turned out to be data, not model form. Their gap
+# histograms are cleanly bimodal: a spike of EXACT-zero-second gaps (multiple
+# commits sharing one git author timestamp -- git's timestamp resolution is
+# 1 second, and this many same-second commits per person is a signature of
+# scripted/bulk commits, rebases, or import tooling, not organic typing
+# speed) and then nothing at all until real human-paced gaps resume around
+# 2-10s+. There is no ambiguous middle ground to pick a threshold in --
+# 1.0s sits in the gap in the histogram itself, not a value searched to
+# improve any fit.
+
+def collapse_simultaneous(ts, tol_s=SIMULTANEOUS_TOL_S):
+    """Merge runs of commits within tol_s seconds of each other into one
+    logical event (keeping the first timestamp in each run). Applied before
+    any point-process fitting -- these bursts have no organic self-excitation
+    interpretation, and left in, they drag every span's fitted decay rate
+    toward "instantaneous" trying to explain a burst that isn't part of the
+    same process as the rest of that span's timing.
+
+    Returns (collapsed_ts, n_merged) so callers can report how much this
+    changed a person's event count, same transparency convention as
+    squash_fraction in collect.py.
+    """
+    ts = np.sort(np.asarray(ts, dtype=float))
+    if len(ts) < 2:
+        return ts.copy(), 0
+    gaps = np.diff(ts)
+    keep = np.concatenate([[True], gaps >= tol_s])
+    collapsed = ts[keep]
+    return collapsed, int(len(ts) - len(collapsed))
+
+
+# ----------------------------------------------------------------------------
 # segmentation
 # ----------------------------------------------------------------------------
 
@@ -637,6 +677,7 @@ def simulate(m, T_hours, rng, t0_offset=0.0, dependence="ar1"):
 
 def build_person_model(g, D_hours):
     ts = g["author_ts"].values.astype(float)
+    ts, n_merged = collapse_simultaneous(ts)
     t = (ts - ts[0]) / 3600.0
     t = np.maximum.accumulate(t + np.arange(len(t)) * 1e-9)
 
@@ -665,7 +706,7 @@ def build_person_model(g, D_hours):
         "span_rho_n": span_dep["n"], "dormancy_rho_n": dorm_dep["n"],
         "D_hours": D_hours, "T": float(t[-1]),
         "spans": spans, "dormancies": dorm, "span_durations": sdur,
-        "t": t,
+        "t": t, "n_simultaneous_merged": n_merged,
     }
 
 
