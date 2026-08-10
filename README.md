@@ -6,9 +6,11 @@ sequence of point-process models to individual developers' timing, and tests
 them by simulation.
 
 The short answer: commit timing is strongly self-exciting with an excitation
-half-life of roughly 10–40 minutes, and it is punctuated by absences that no
-self-exciting process can generate on its own. The first part is easy to model.
-The second is not, and this repo documents exactly how it fails.
+half-life of roughly 10–40 minutes, and it used to be punctuated by absences
+no self-exciting process could generate on its own. The first part was easy
+to model. The second wasn't — until a proper latent-state model (a two-state
+hidden semi-Markov chain, M5) closed most of that gap. This repo documents
+both how the simple version failed and what it took to fix it.
 
 ## Headline results
 
@@ -18,24 +20,29 @@ The second is not, and this repo documents exactly how it fails.
 | Excitation half-life | 3.6 – 22 min |
 | KS statistic, Poisson → Hawkes | 0.38–0.78 → 0.08–0.15 |
 | KS within active spans (best model) | 0.03 – 0.14 |
-| **Adversarial AUC, real vs simulated** | **0.951** (was 0.933) |
+| Adversarial AUC, M4 (fixed 24h threshold) | 0.951 (was 0.933) |
+| **Adversarial AUC, M5 (two-state HSMM)** | **0.895** |
 
 That last row is the one that matters. A gradient-boosted classifier
 separates simulated histories from real ones despite excellent goodness-of-fit
-statistics. Most of the 0.933 → ~0.96 shift is a dataset-size artifact, not a
-regression: it reproduces identically under the old code on the same 12-person
-data, so it's attributable to the dataset growing from 7 to 12 qualifying
-people since 0.933 was recorded. From that ~0.96 starting point, two targeted
-fixes to the sojourn layer — fitting tail distributions better (`ROADMAP.md`
-Resolved, Priority 1 item 2) and adding lag-1 dependence between consecutive
-spans and between consecutive dormancies (item 1) — together bring AUC down
-to 0.951. Both moved it in the right direction; neither moved it enough to
-matter. `n_active_days`, the single largest detection feature throughout
-(4-8x every other feature), is essentially unchanged by either fix. See
-`ROADMAP.md` Resolved for the full comparison tables.
+statistics — less separably than it used to, though. The 0.933 → ~0.96 shift
+is mostly a dataset-size artifact (7 → 12 qualifying people since 0.933 was
+recorded), not a regression. Two targeted fixes to the sojourn layer (better
+tail distributions, dependence between consecutive sojourns — `ROADMAP.md`
+Resolved, Priority 1) then brought AUC to 0.951, a small, real improvement
+that left `n_active_days` — the single largest detection feature throughout —
+essentially unchanged. Replacing the fixed 24h dormancy threshold with a
+proper two-state HSMM (`hsmm.py`, Priority 2) did far more: AUC to 0.895 and
+`n_active_days` from 1st to 5th place in feature importance, six times the
+combined movement of both sojourn-layer fixes. It is not fully converged for
+3 of the 12 people (a training instability, found and contained but not
+completely solved — see `ROADMAP.md` Resolved for the full, honest account),
+and two new features (`hour_conc`, `gap_p90`) are now what's left exposing
+the model. See `ROADMAP.md` Resolved for every comparison table.
 
-The model is a good *description* and a poor *generator*, and the gap
-between those two things is the main result here.
+The model went from a good *description* and a poor *generator* to a
+meaningfully better generator, and the gap between description and
+generation — while smaller — is still the main result here.
 
 ## Pipeline
 
@@ -43,7 +50,9 @@ between those two things is the main result here.
 src/collect.py      clone repos, parse git log, filter bots and squash workflows
 src/explore.py      identity resolution, burstiness stats, session segmentation
 src/fit_hawkes.py   M1 Poisson → M2 inhomogeneous Poisson → M3 modulated Hawkes
-src/model.py        M4 alternating renewal: Hawkes + explicit dormancy
+src/model.py        M4 alternating renewal: Hawkes + fixed 24h dormancy threshold
+src/hsmm.py          M5 two-state hidden semi-Markov model: learned active/dormant
+                     segmentation, Hawkes emission in the active state
 src/evaluate.py     adversarial evaluation: can a classifier tell real from fake?
 ```
 
@@ -52,6 +61,7 @@ python src/collect.py --repos repos.txt --out data
 python src/explore.py --data data --figs figs
 python src/fit_hawkes.py --data data --figs figs
 python src/model.py --data data --figs figs --simulate 5
+python src/hsmm.py --data data --figs figs --simulate 5
 python src/evaluate.py --data data --figs figs
 ```
 
@@ -91,6 +101,15 @@ the 95th percentile, then peel upward for every single author, in the same
 direction: long gaps are systematically underestimated. One background rate
 cannot represent a person who is absent for three weeks.
 
+**The HSMM (M5).** Letting the model choose its own active/dormant
+segmentation instead of imposing a 24h cutoff mostly agreed with the fixed
+threshold in direction but not in degree: for 9 of 12 people it converged on
+*fewer, longer* active spans than the threshold found (e.g. Kenneth Reitz:
+6.9% of time active under the 24h rule → 20.0% under the HSMM), meaning the
+threshold was cutting some genuinely continuous active stretches into
+several artificially separate ones. See "Negative results" below for what it
+took to get there.
+
 ## Negative results, kept deliberately
 
 These were mistakes made during development. They are more instructive than the
@@ -126,6 +145,33 @@ evidence about the model. This is why `evaluate.py` exists.
 That second failure is an argument by elimination: span termination is
 *exogenous*. It is not a decay of the excitation, it is a person leaving. Which
 means the correct model needs a latent state, not a cleverer threshold.
+
+**6. Hard-EM's degenerate fixed point: giving the model freedom made it too
+free.** Building that latent-state model (`hsmm.py`) meant replacing the 24h
+threshold with a learned active/dormant segmentation (a DP over the actual
+commit events, not hourly bins — infeasible at this timeline length, see
+`hsmm.py`'s docstring). The first working version of that DP, run without
+any guardrails, did not converge — it diverged. Each E-step's segmentation
+is, by construction, whatever makes the *current* Hawkes and duration fits
+look best, so refitting on that segmentation looks even more extreme, which
+fragments the next E-step's segmentation further. One person's span count
+grew 149 → 205 → 370 → 572 → 606 over 5 iterations, `frac_time_active`
+collapsed from 3.7% to 0.07%, and the Hawkes branching ratio was driven to
+exactly 1.0 — pure self-excitation, zero background rate. Not a coding bug:
+the DP's incremental Hawkes log-likelihood was verified by hand against the
+direct formula first, and the divergence is a real selection-bias loop
+(jointly choosing which data to score a model on *and* the model's own
+parameters is a well-known way to overfit). Fixed with three independent,
+explicitly-justified guards — a branching-ratio cap grounded in this
+dataset's own observed range (not tuned to suppress the instability), a
+15-minute floor below which a gap can never be scored as a state
+transition, and a BIC-style per-transition complexity penalty, the standard
+regulariser changepoint-detection methods use for exactly this failure mode
+— plus a fragmentation-ratio stopping rule as a stated last resort for the
+people the first three guards don't fully stabilise. 9 of 12 people now
+converge cleanly; 3 still hit the stopping rule and are reported as such
+rather than silently returned as if converged. Full account, including why
+each guard's value is what it is, in `ROADMAP.md` Resolved.
 
 **4. A better-fitting tail that didn't fix anything.**
 `gap_p90` was the single strongest adversarial-classifier feature, which
@@ -173,21 +219,30 @@ cheap fix.
 
 ## Roadmap
 
-**Next: the two-state hidden semi-Markov model.** Two independently cheap
-fixes to the sojourn layer — a better tail distribution (item 4 above) and
-lag-1 dependence between consecutive sojourns (item 5) — are both done and
-both moved AUC in the right direction by well under a point each, combined.
-`n_active_days`, the dominant detection feature throughout, barely moved.
-`ROADMAP.md`'s own framing was to try the cheap fixes first and only build
-the HSMM if they didn't work; they didn't, so a latent active/dormant state
-inferred by EM (forward–backward for semi-Markov chains) is next, with
-explicit sojourn-duration distributions per state and the Hawkes process
-running only in the active state — a single shared regime driving rate and
-both sojourn types together, rather than three pieces fit separately.
+**Done: the two-state hidden semi-Markov model** (`hsmm.py`, negative result
+6 above, `ROADMAP.md` Resolved for the full account) — by far the largest
+improvement in this repo, AUC 0.951 → 0.895, `n_active_days` from the
+dominant detection feature to 5th place. Not finished: 3 of 12 people don't
+fully converge even with the stabilising guards in place, and two new
+features (`hour_conc`, `gap_p90`) are now what exposes the model.
 
-Also worth doing before or alongside the HSMM: the third original sojourn
-explanation, non-stationarity (a contributor's dormancy distribution in year
-one differs from year five) — see `ROADMAP.md` Priority 1 item 3.
+**Next:**
+- Work out why those specific 3 people's EM destabilises where the other 9
+  don't, and whether a data-fit (rather than fixed BIC-formula) transition
+  penalty stabilises all 12.
+- `hour_conc` and `gap_p90` becoming the top features post-HSMM needs
+  investigating before assuming it's more sojourn-layer work — a span that
+  now covers what used to be several separate active periods has a
+  different effective circadian signature, which could be a segmentation
+  side-effect rather than a new, independent defect.
+- `simulate_drawn()` under-generates events for several people post-HSMM
+  (e.g. one person: 208-634 simulated vs 1417 real commits) — likely the
+  fitted background rate diluting when lower-density stretches get absorbed
+  into longer consolidated spans.
+- The non-stationarity idea from Priority 1 item 3 (a contributor's
+  dormancy distribution in year one differs from year five) is downgraded,
+  not cancelled: it was only motivated by `n_active_days` staying high, and
+  that's no longer the case.
 
 Also worth doing:
 - Fit the excitation kernel non-parametrically (it is assumed exponential here;

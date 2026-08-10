@@ -1,14 +1,15 @@
 # Roadmap
 
-Status: the descriptive model works and the generative model does not. The
-adversarial evaluation (AUC 0.933 originally, 0.951 on the current, larger
-dataset — see README) is the open problem, and permutation importance says
-exactly where to spend effort. Priority 1 items 1 and 2 (sojourn dependence,
-sojourn tail distribution) are both resolved: each moved AUC by well under a
-point, and `n_active_days` — 4-8x every other feature throughout — is
-essentially unchanged. Two cheap fixes to the sojourn layer having failed to
-close the gap now argues for the HSMM (Priority 2) over a third one (item 3,
-non-stationarity) — see Resolved below for both writeups.
+Status: the descriptive model works and the generative model is now
+substantially better, not fixed. Adversarial AUC: 0.933 originally (7
+people) → ~0.96 on the current 12-person dataset → 0.951 after Priority 1
+items 1+2 (sojourn dependence, tail distribution — small effects) → **0.895**
+after Priority 2 (the two-state HSMM). That last drop is 6x bigger than the
+previous two fixes combined, and `n_active_days` — 4-8x every other feature
+for the entire rest of this document — dropped from 1st to 5th place. The
+HSMM is not fully converged for every person (see Resolved below) and two
+new features, `hour_conc` and `gap_p90`, are now what's left exposing the
+model; those are next, not a fourth attempt at the sojourn layer.
 
 ## What the evidence says
 
@@ -42,30 +43,56 @@ and draws them i.i.d. Three defects, in order of likely impact:
 3. **No non-stationarity.** Contributors ramp up, plateau, and fade. A person's
    dormancy distribution in year one differs from year five. Fit sojourn
    parameters as a smooth function of time-since-first-commit and check whether
-   `n_active_days` importance drops. **Now the top item in this section** —
-   items 1 and 2 both moved AUC by less than half a point each; between the
-   two of them `n_active_days` dropped from 0.0276 to 0.0256 (item 1) with
-   item 2 having had no measurable effect on it at all. Non-stationarity is
-   what's left of the original three explanations, and per Priority 2's own
-   framing, two failed cheap fixes now argue for building the HSMM instead of
-   trying a third one.
+   `n_active_days` importance drops. **Downgraded**, not promoted: `n_active_days`
+   is no longer the dominant feature (see Priority 2, now resolved) and this
+   item was only ever motivated by `n_active_days` staying high. `hour_conc`
+   and `gap_p90` are the current top features and neither is obviously a
+   non-stationarity symptom -- see Priority 2's "what's left" for the actual
+   next steps.
 
 Expected cost: was "an evening for (2), a weekend for (1) and (3)" — actual
-cost for (1) and (2) combined was about that, for roughly a point and a half
-of combined AUC movement. See Resolved below for both writeups.
+cost for (1) and (2) combined was about that, for roughly half a point of
+combined AUC movement. Priority 2, budgeted at "the largest single chunk of
+work in this repo", delivered 6x that on its own -- see Resolved below for
+both writeups.
 
 ## Priority 2 — the HSMM the thresholding approximates
 
-Replace the fixed 24h cut with a proper two-state hidden semi-Markov model:
-latent active/dormant states, explicit sojourn distributions per state, Hawkes
-emission in the active state, parameters by EM (forward-backward for
-semi-Markov chains + a Hawkes M-step).
+~~Replace the fixed 24h cut with a proper two-state hidden semi-Markov
+model.~~ **Done (`hsmm.py`), and it is the biggest single improvement in
+this repo's history — see Resolved below for the full account, including a
+real training instability that had to be diagnosed and contained, not just
+"implemented".** Two deliberate simplifications from the textbook
+description, both documented in `hsmm.py`'s module docstring: inference is
+event-indexed (a DP over the N commit events, not hourly bins over the whole
+timeline — the latter is computationally infeasible for people who span
+years), and fitting is hard-EM / Viterbi training, not full soft
+forward-backward, because soft EM for a Hawkes-modulated continuous-time
+semi-Markov chain needs smoothing distributions with no closed form here.
 
-This subsumes Priority 1 items (1) and (3) and removes the arbitrary threshold.
-It is also the largest single chunk of work in this repo — roughly 300 lines of
-fiddly, easy-to-get-subtly-wrong inference code. Do Priority 1 first: if
-fitting sojourns better drops the AUC substantially, the HSMM may not be worth
-building.
+**What's left, now that this landed:**
+- `hour_conc` and `gap_p90` are the new top two adversarial features (0.030
+  and 0.028), having been non-issues or minor issues throughout Priority 1.
+  Investigate before assuming this is more sojourn-layer work: circadian
+  concentration and gap shape are both things the *segmentation* changing
+  can disturb even if the Hawkes and duration fits are individually fine
+  (e.g. a span that now spans a full week has a flatter effective circadian
+  signature than several short spans would).
+- 3 of 12 people (Andrey Rakhmatullin, David Lord, Hynek Schlawack) hit the
+  fragmentation guardrail before completing all 5 EM iterations. Their
+  improvement was correspondingly smaller (Andrey Rakhmatullin: adversarial
+  AUC barely moved, 0.994 → 0.992) or the segmentation still looks
+  suspicious (David Lord and Hynek Schlawack: frac_time_active fell to ~1%,
+  i.e. more fragmentation than a converged fit typically ends up with).
+  Diagnose why these three specifically destabilise where the other 9 don't
+  before trusting their per-person fits.
+- A proper per-breakpoint complexity penalty (PELT-style) fit from the data
+  rather than the current fixed 0.5*ln(N) BIC formula might stabilise all
+  12; untested.
+- simulate_drawn() under-generates events for several people post-HSMM
+  (e.g. Hynek Schlawack: 208-634 simulated vs 1417 real) -- the fitted
+  background rate mu, diluted by absorbing lower-density stretches into
+  longer spans, may need its own audit.
 
 ## Priority 3 — dataset
 
@@ -197,3 +224,102 @@ simulation code exists to test the model, and stays pointed at that.
   be worth building"): it hasn't, so the HSMM -- a single latent regime state
   driving Hawkes rate AND both sojourn distributions jointly, rather than
   three separately-fit pieces -- is next.
+
+- ~~Priority 2: the two-state HSMM~~ — **done, and the biggest single
+  improvement recorded in this repo.** New file `hsmm.py`. Two deliberate
+  simplifications from a textbook HSMM, both because the textbook version is
+  either infeasible or underdetermined for this data (see `hsmm.py`'s module
+  docstring for the full reasoning):
+
+  1. **Event-indexed inference, not hourly bins.** A dormancy is, by
+     construction, always exactly one inter-commit gap -- there's no such
+     thing as "half a dormancy" in a point process. So the whole
+     active/dormant segmentation reduces to a DP over the N commit events
+     directly (`viterbi_segment()`), not a regularly-sampled sequence over
+     the person's whole wall-clock span, which for someone active across
+     years would mean ~138,000 hourly bins. This is cheap (verified: 23s for
+     the largest person, 4,826 events) and, being a direct DP over the
+     actual point process, arguably more faithful than binning would be
+     anyway. The Hawkes log-likelihood term inside the DP was checked
+     algebraically against `model.spans_nll`'s direct (non-incremental)
+     formula for 2- and 3-event spans before being trusted on real data, and
+     the whole DP recovers a known ground-truth segmentation exactly on
+     synthetic data (25/25 spans, all 24 breakpoints exact).
+  2. **Hard-EM / Viterbi training, not full soft forward-backward.** Soft EM
+     needs a smoothing distribution for a Hawkes-modulated continuous-time
+     semi-Markov chain that has no closed form here; hard-EM (E-step = MAP
+     resegmentation under fixed parameters, M-step = refit Hawkes and both
+     duration distributions on the new segmentation) is the standard
+     tractable substitute.
+
+  **A real training instability had to be found and contained before any of
+  this was trustworthy.** Naive hard-EM has a genuine degenerate fixed
+  point: the E-step's segmentation is, by construction, whatever makes the
+  CURRENT parameters look best, so the M-step's refit on that segmentation
+  looks even more extreme, which makes the next E-step fragment further.
+  Unconstrained, one person's span count grew 149 → 205 → 370 → 572 → 606
+  over 5 iterations, `frac_time_active` collapsed from 3.7% to 0.07%, and
+  the Hawkes branching ratio α was driven to exactly 1.0 (pure
+  self-excitation, no background rate) -- a selection-bias loop, not a
+  coding bug (verified by hand-deriving the incremental compensator formula
+  and checking it against the direct one). Three independent, explicit
+  guards were added, none of them tuned to make this specific pathology
+  disappear on this specific data:
+  - `ALPHA_CAP = 0.92` -- no person's ordinary 24h-threshold fit exceeds
+    ~0.90 in this dataset, so a cap just above that observed range rules out
+    the alpha=1 degenerate limit specifically.
+  - `min_dormancy_hours = 0.25` (15 minutes) -- a gap shorter than this can
+    never be scored as a state transition, only as within-span, on the
+    stated reasoning that anything shorter is indistinguishable from
+    ordinary commit-to-commit spacing during genuine active work.
+  - A BIC-style `transition_penalty = 0.5 * ln(n_events)`, a fixed
+    per-changepoint complexity cost subtracted every time the DP starts a
+    new span -- the standard regulariser changepoint-detection methods like
+    PELT use to stop free-riding breakpoints, not a value searched to
+    suppress this specific instability.
+
+  These three together stabilise EM for **9 of 12 people**, who complete all
+  5 requested iterations with span count *shrinking* (fewer, longer, more
+  consolidated active periods -- e.g. Kenneth Reitz 643→288 spans,
+  `frac_time_active` 6.9%→20.0%) and iteration-over-iteration log-likelihood
+  improving monotonically. For the other 3 (Andrey Rakhmatullin, David Lord,
+  Hynek Schlawack), fragmentation still resumes past the guards; a fourth
+  guard, `max_frag_ratio = 1.5` (stop and keep the last good iteration if
+  span count exceeds 1.5x the 24h-threshold count), catches this and reports
+  it plainly (`stopped_early` in `hsmm_fits.csv`) rather than silently
+  returning a bad fit. This ratio was tightened from an initial 3.0 after
+  confirming 3.0 was too loose to catch Andrey Rakhmatullin's divergence
+  before it got severe -- an explicit, reported change, not a silent
+  retune.
+
+  **Result**, `hsmm.py --simulate 5` vs the Priority-1 baseline (identical
+  evaluate.py, same 12 people):
+
+  | Model | Adversarial AUC | `n_active_days` | Top feature |
+  |---|---|---|---|
+  | M4 + Priority 1 items 1+2 | 0.951 | 0.0256 (1st) | `n_active_days` |
+  | M5 (HSMM, this item) | **0.895** | 0.0038 (5th) | `hour_conc` (0.0296) |
+
+  AUC drops 0.056 -- six times the combined movement from both Priority 1
+  fixes -- and `n_active_days` falls from 1st to 5th, an ~85% relative drop
+  in importance. Per-person AUC improved for all 12 people with no
+  exceptions, and the size of the improvement tracks EM convergence almost
+  exactly: Andrey Rakhmatullin, whose fit was cut short at 2/5 iterations by
+  the fragmentation guardrail, barely moved (0.994 → 0.992), while people
+  who converged fully moved by 0.05-0.15. That correlation is itself
+  evidence the mechanism is real and not a fluke of one simulation seed.
+
+  Two new things now expose the model, both worth the next hour more than a
+  fourth Priority-1-style patch: `hour_conc` (0.0296) and `gap_p90` (0.0281)
+  are the new top two features, having been non-issues (`hour_conc`) or
+  minor (`gap_p90`, already reduced by item 2) throughout Priority 1. And
+  `simulate_drawn()` under-generates events for several people post-HSMM
+  (e.g. Hynek Schlawack: 208-634 simulated vs 1417 real commits) -- plausibly
+  the fitted background rate μ getting diluted when lower-density stretches
+  get absorbed into longer consolidated spans, not yet root-caused.
+
+  Caveat stated as plainly as the win: this is not "the HSMM problem solved".
+  It's a working, honest implementation with a real, contained instability,
+  full convergence for 9/12 people, and a large, well-evidenced net
+  improvement -- exactly the kind of result this repo tries to report
+  accurately in both directions.
