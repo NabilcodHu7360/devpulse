@@ -1,13 +1,13 @@
 person,n_windows,auc
-David Lord,328,0.903
-S.Y. Lee,222,0.91
-Armin Ronacher,180,0.911
-mwaskom,370,0.953
-Chris Smith,861,0.961
-Oscar Benjamin,428,0.963
-Kenneth Reitz,497,0.964
-Mateusz Paprocki,351,0.965
-Hynek Schlawack,245,0.974
-Matthew Rocklin,100,0.975
-Aaron Meurer,607,0.982
-Andrey Rakhmatullin,124,0.993
+David Lord,330,0.913
+S.Y. Lee,224,0.916
+Armin Ronacher,160,0.917
+Chris Smith,836,0.947
+Kenneth Reitz,498,0.954
+mwaskom,338,0.955
+Mateusz Paprocki,342,0.957
+Matthew Rocklin,101,0.959
+Oscar Benjamin,429,0.959
+Hynek Schlawack,268,0.964
+Aaron Meurer,562,0.98
+Andrey Rakhmatullin,115,0.994

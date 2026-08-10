@@ -1,13 +1,13 @@
-person,n,n_spans,n_dormancies,frac_time_active,median_span_h,median_dormancy_h,max_dormancy_d,alpha,halflife_min,span_dist,dorm_dist,span_dist_aic,dorm_dist_aic,dorm_selection_changed,span_selection_changed,dorm_ks,dorm_ad,dorm_q_err_upper,ks_within_span
-Kenneth Reitz,4826,643,642,0.069,1.26,57.6,737.5,0.683,8.0,gamma,lognorm,lognorm,lognorm,False,True,0.131,19.21,0.277,0.049
-Chris Smith,4615,889,888,0.127,3.94,55.6,269.5,0.282,5.7,gpd_tail,lognorm,gamma,lognorm,False,True,0.126,25.939,0.291,0.072
-Aaron Meurer,3371,716,715,0.054,0.59,91.1,290.8,0.633,6.7,gamma,lognorm,lognorm,lognorm,False,True,0.084,7.601,0.228,0.108
-Mateusz Paprocki,3086,346,345,0.115,2.9,53.2,392.7,0.146,0.0,gamma,lognorm,gamma,lognorm,False,False,0.135,12.272,0.308,0.28
-Oscar Benjamin,2515,479,478,0.055,1.33,71.6,1210.9,0.542,15.7,gpd_tail,lognorm,gamma,lognorm,False,True,0.09,6.009,0.182,0.055
-mwaskom,2231,469,468,0.047,0.35,80.2,331.9,0.682,13.4,gamma,lognorm,lognorm,lognorm,False,True,0.11,8.617,0.276,0.144
-Armin Ronacher,1473,215,214,0.03,0.12,92.7,417.1,0.728,9.2,weibull,lognorm,lognorm,lognorm,False,True,0.124,5.81,0.235,0.074
-Hynek Schlawack,1417,461,460,0.031,0.07,122.8,65.0,0.77,22.1,weibull,lognorm,lognorm,lognorm,False,True,0.075,2.607,0.073,0.107
-S.Y. Lee,1205,204,203,0.056,4.34,71.3,260.7,0.515,11.6,gpd_tail,lognorm,gamma,lognorm,False,True,0.125,7.274,0.369,0.065
-David Lord,1141,323,322,0.03,0.77,118.3,128.8,0.441,5.7,gpd_tail,lognorm,lognorm,lognorm,False,True,0.076,3.484,0.147,0.079
-Matthew Rocklin,1005,149,148,0.037,1.72,68.2,1406.5,0.848,28.2,gamma,lognorm,gpd_tail,lognorm,False,True,0.121,3.73,0.172,0.093
-Andrey Rakhmatullin,991,321,320,0.04,0.25,94.1,275.7,0.904,42.2,weibull,lognorm,lognorm,lognorm,False,True,0.078,2.754,0.137,0.14
+person,n,n_spans,n_dormancies,frac_time_active,median_span_h,median_dormancy_h,max_dormancy_d,alpha,halflife_min,span_dist,dorm_dist,span_dist_aic,dorm_dist_aic,dorm_selection_changed,span_selection_changed,dorm_ks,dorm_ad,dorm_q_err_upper,ks_within_span,span_rho,dormancy_rho
+Kenneth Reitz,4826,643,642,0.069,1.26,57.6,737.5,0.683,8.0,gamma,lognorm,lognorm,lognorm,False,True,0.131,19.21,0.277,0.049,0.189,0.409
+Chris Smith,4615,889,888,0.127,3.94,55.6,269.5,0.282,5.7,gpd_tail,lognorm,gamma,lognorm,False,True,0.126,25.939,0.291,0.072,0.187,0.255
+Aaron Meurer,3371,716,715,0.054,0.59,91.1,290.8,0.633,6.7,gamma,lognorm,lognorm,lognorm,False,True,0.084,7.601,0.228,0.108,0.112,0.283
+Mateusz Paprocki,3086,346,345,0.115,2.9,53.2,392.7,0.146,0.0,gamma,lognorm,gamma,lognorm,False,False,0.135,12.272,0.308,0.28,0.206,0.297
+Oscar Benjamin,2515,479,478,0.055,1.33,71.6,1210.9,0.542,15.7,gpd_tail,lognorm,gamma,lognorm,False,True,0.09,6.009,0.182,0.055,0.099,0.163
+mwaskom,2231,469,468,0.047,0.35,80.2,331.9,0.682,13.4,gamma,lognorm,lognorm,lognorm,False,True,0.11,8.617,0.276,0.144,0.239,0.28
+Armin Ronacher,1473,215,214,0.03,0.12,92.7,417.1,0.728,9.2,weibull,lognorm,lognorm,lognorm,False,True,0.124,5.81,0.235,0.074,0.168,0.35
+Hynek Schlawack,1417,461,460,0.031,0.07,122.8,65.0,0.77,22.1,weibull,lognorm,lognorm,lognorm,False,True,0.075,2.607,0.073,0.107,0.045,0.129
+S.Y. Lee,1205,204,203,0.056,4.34,71.3,260.7,0.515,11.6,gpd_tail,lognorm,gamma,lognorm,False,True,0.125,7.274,0.369,0.065,0.147,0.371
+David Lord,1141,323,322,0.03,0.77,118.3,128.8,0.441,5.7,gpd_tail,lognorm,lognorm,lognorm,False,True,0.076,3.484,0.147,0.079,0.077,0.231
+Matthew Rocklin,1005,149,148,0.037,1.72,68.2,1406.5,0.848,28.2,gamma,lognorm,gpd_tail,lognorm,False,True,0.121,3.73,0.172,0.093,0.087,0.126
+Andrey Rakhmatullin,991,321,320,0.04,0.25,94.1,275.7,0.904,42.2,weibull,lognorm,lognorm,lognorm,False,True,0.078,2.754,0.137,0.14,0.069,0.112

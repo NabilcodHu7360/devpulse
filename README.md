@@ -18,20 +18,21 @@ The second is not, and this repo documents exactly how it fails.
 | Excitation half-life | 3.6 – 22 min |
 | KS statistic, Poisson → Hawkes | 0.38–0.78 → 0.08–0.15 |
 | KS within active spans (best model) | 0.03 – 0.14 |
-| **Adversarial AUC, real vs simulated** | **0.957** (was 0.933) |
+| **Adversarial AUC, real vs simulated** | **0.951** (was 0.933) |
 
 That last row is the one that matters. A gradient-boosted classifier
 separates simulated histories from real ones despite excellent goodness-of-fit
-statistics. The 0.933 → 0.957 change is *not* a regression from anything in
-this repo's model: it reproduces identically (0.960) under the old sojourn-fit
-rule on the same data, so it's attributable to the dataset growing from 7 to
-12 qualifying people since 0.933 was recorded, not to any code change. See
-`ROADMAP.md`, Resolved, "Priority 1 item 2" for the full comparison — the
-short version is that fitting sojourn tail distributions better (log-normal
-vs Weibull vs gamma vs a generalised-Pareto tail, selected by a tail-weighted
-statistic instead of AIC) does not move AUC, which rules out tail
-misspecification as the main defect and points at dependence between
-consecutive active/dormant spans instead.
+statistics. Most of the 0.933 → ~0.96 shift is a dataset-size artifact, not a
+regression: it reproduces identically under the old code on the same 12-person
+data, so it's attributable to the dataset growing from 7 to 12 qualifying
+people since 0.933 was recorded. From that ~0.96 starting point, two targeted
+fixes to the sojourn layer — fitting tail distributions better (`ROADMAP.md`
+Resolved, Priority 1 item 2) and adding lag-1 dependence between consecutive
+spans and between consecutive dormancies (item 1) — together bring AUC down
+to 0.951. Both moved it in the right direction; neither moved it enough to
+matter. `n_active_days`, the single largest detection feature throughout
+(4-8x every other feature), is essentially unchanged by either fix. See
+`ROADMAP.md` Resolved for the full comparison tables.
 
 The model is a good *description* and a poor *generator*, and the gap
 between those two things is the main result here.
@@ -144,22 +145,49 @@ offer. The defect isn't which distribution family gets fit — it's that
 sojourns are drawn independently at all. See `ROADMAP.md`, Resolved, item 2,
 for the full table.
 
+**5. Correlating sojourns with themselves wasn't enough either.**
+Item 4's own conclusion was tested directly: `model.py` now fits a lag-1
+autocorrelation (`fit_ar1_dependence`) per person, separately for the span
+sequence and the dormancy sequence, via a Gaussian copula, and simulation
+draws each new duration correlated with the previous duration of the same
+type (`ar1_step`) instead of independently. The dependence is real — every
+one of the 12 people has positive rho for both span (0.05-0.24) and dormancy
+(0.11-0.41), dormancy consistently more autocorrelated than span, exactly the
+"regimes persist" pattern the theory predicted. Measured on identical Hawkes
+and marginal fits so only dependence on/off differs: AUC 0.955 → 0.951,
+`n_active_days` importance 0.0276 → 0.0256 (down about 7%). Right direction,
+still nowhere near enough — and `commits_per_active_day` got *worse*, 0.0017
+→ 0.0133, roughly 8x. Best guess why: correlating span and dormancy
+*durations* with their own past doesn't reproduce a coherent busy day the way
+real regimes do, because the Hawkes background rate μ is fixed regardless of
+which regime a span belongs to. A long span drawn from the AR(1) chain isn't
+necessarily busier, just longer, so span-length clustering doesn't reliably
+produce the commit-volume clustering real "busy months" have. Two
+independently-motivated, individually-cheap fixes to the sojourn layer (this
+one and item 4) together move AUC by about a point and a half and leave the
+dominant feature almost exactly where it started — see `ROADMAP.md`,
+Resolved, item 1, for the comparison table. That result is what promotes the
+HSMM (a single latent state driving Hawkes rate and both sojourn
+distributions together, rather than three separately-fit pieces) over a third
+cheap fix.
+
 ## Roadmap
 
-**Next: dependence between consecutive sojourns.** Spans and dormancies are
-currently drawn i.i.d.; real activity has regimes (a busy month is a run of
-long spans and short dormancies), and sampling independently destroys that
-structure. This was promoted to the top of the list after ruling out the
-simpler explanation — see "Negative results" item 4 above — since fitting the
-sojourn tail distributions better left the dominant detection feature,
-`n_active_days`, completely unmoved. Full detail in `ROADMAP.md`.
+**Next: the two-state hidden semi-Markov model.** Two independently cheap
+fixes to the sojourn layer — a better tail distribution (item 4 above) and
+lag-1 dependence between consecutive sojourns (item 5) — are both done and
+both moved AUC in the right direction by well under a point each, combined.
+`n_active_days`, the dominant detection feature throughout, barely moved.
+`ROADMAP.md`'s own framing was to try the cheap fixes first and only build
+the HSMM if they didn't work; they didn't, so a latent active/dormant state
+inferred by EM (forward–backward for semi-Markov chains) is next, with
+explicit sojourn-duration distributions per state and the Hawkes process
+running only in the active state — a single shared regime driving rate and
+both sojourn types together, rather than three pieces fit separately.
 
-**After that: two-state hidden semi-Markov model,** if the dependence fix
-doesn't close the gap on its own. Latent active/dormant state inferred by EM
-(forward–backward for semi-Markov chains) rather than assigned by a cutoff,
-with explicit sojourn-duration distributions per state and the Hawkes process
-running only in the active state. This is the larger rewrite and `ROADMAP.md`
-says to try the cheaper fix first.
+Also worth doing before or alongside the HSMM: the third original sojourn
+explanation, non-stationarity (a contributor's dormancy distribution in year
+one differs from year five) — see `ROADMAP.md` Priority 1 item 3.
 
 Also worth doing:
 - Fit the excitation kernel non-parametrically (it is assumed exponential here;

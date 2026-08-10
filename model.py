@@ -20,9 +20,16 @@ Weibull, gamma, and a gamma-body/generalised-Pareto-tail splice -- and the
 winner is chosen by a tail-weighted Anderson-Darling statistic, not AIC.
 AIC is reported alongside for audit (see fit_positive / SplicedGPD).
 
+Consecutive sojourns of the same type (span-to-span, dormancy-to-dormancy)
+are no longer drawn independently: each is correlated with the previous one
+via a per-person Gaussian-copula AR(1) chain (see fit_ar1_dependence /
+ar1_step), which is what --dependence=ar1 (the default) uses. --dependence=iid
+disables this for A/B comparison against the old behaviour.
+
 Usage:
     python src/model.py --data data --figs figs --dormancy-hours 24 --simulate 5
     python src/model.py --data data --sensitivity
+    python src/model.py --data data --figs figs --simulate 5 --dependence iid
 """
 
 import argparse
@@ -39,6 +46,7 @@ from scipy.optimize import minimize
 from scipy.stats import gamma as gamma_dist
 from scipy.stats import genpareto
 from scipy.stats import kstest, lognorm, weibull_min
+from scipy.stats import norm as _norm_dist
 
 HOURS_PER_WEEK = 168
 
@@ -324,6 +332,78 @@ def draw(fit, rng, size=1):
 
 
 # ----------------------------------------------------------------------------
+# dependence between consecutive sojourns (Priority 1 item 1)
+# ----------------------------------------------------------------------------
+#
+# Priority 1 item 2 (fitting span/dormancy tails better) left n_active_days --
+# the single largest adversarial-classifier feature, 4-8x bigger than anything
+# else -- completely unmoved (see ROADMAP.md, Resolved). draw()/simulate_drawn
+# treat each sojourn as an independent draw from its marginal distribution,
+# which destroys "regimes": a busy month is a run of long spans and short
+# dormancies, a quiet stretch is the opposite, and sampling i.i.d. means every
+# month looks like an average month.
+#
+# Fix: a Gaussian copula, AR(1) in the copula's z-space, applied SEPARATELY to
+# the span sequence and the dormancy sequence (each in its own chronological
+# order, skipping over the other type). Concretely: transform each duration
+# through its already-fitted marginal CDF to a uniform, then through the
+# standard-normal quantile function to a z-score. z-scores are marginally
+# N(0,1) by construction regardless of what the underlying duration
+# distribution is, so a single correlation coefficient rho = corr(z_i, z_i+1)
+# is comparable across people and across span vs. dormancy. To simulate,
+# invert the same transform: draw z_i = rho*z_i-1 + sqrt(1-rho^2)*noise, map
+# back through the standard-normal CDF to a uniform, then through the
+# marginal's PPF to get a duration. rho=0 reduces exactly to the old i.i.d.
+# behaviour (draw() above), which is what --dependence=iid selects, so the
+# effect of turning dependence on is auditable rather than baked in.
+#
+# This only models same-type serial correlation (span_i with span_i+1,
+# dormancy_i with dormancy_i+1) and not cross-type coupling (whether a long
+# span is typically followed by a short dormancy in the SAME episode) -- see
+# ROADMAP.md for why that was left for a follow-up rather than folded in here.
+
+def fit_ar1_dependence(x, fit, eps=1e-6):
+    """Lag-1 autocorrelation of a sojourn-duration sequence, measured in its
+    own Gaussian-copula (probit) space using the marginal already selected by
+    fit_positive. x must be in chronological order. Returns rho=0.0 (i.e. no
+    measurable dependence, falls back to i.i.d.) when there isn't enough data
+    to estimate it -- an explicit floor, not a silently-ignored failure."""
+    x = np.asarray(x, float)
+    x = x[np.isfinite(x) & (x > 0)]
+    if fit is None or len(x) < 20:
+        return {"rho": 0.0, "n": int(len(x))}
+    dist = CANDIDATE_DISTS[fit["best"]]
+    params = fit["fits"][fit["best"]]["params"]
+    u = np.clip(dist.cdf(x, *params), eps, 1 - eps)
+    z = _norm_dist.ppf(u)
+    z = z[np.isfinite(z)]
+    if len(z) < 20:
+        return {"rho": 0.0, "n": int(len(x))}
+    rho = float(np.corrcoef(z[:-1], z[1:])[0, 1])
+    if not np.isfinite(rho):
+        rho = 0.0
+    return {"rho": float(np.clip(rho, -0.95, 0.95)), "n": int(len(x))}
+
+
+def ar1_step(fit, rho, z_prev, rng):
+    """One correlated draw in the copula/AR(1) chain for a sojourn type.
+    z_prev=None starts the chain from the stationary distribution N(0,1).
+    Returns (duration, z) -- the caller carries z into the next call so the
+    chain persists across the whole simulated timeline. rho=0.0 makes this
+    identical in distribution to draw(fit, rng, size=1)."""
+    dist = CANDIDATE_DISTS[fit["best"]]
+    params = fit["fits"][fit["best"]]["params"]
+    if z_prev is None or rho == 0.0:
+        z = rng.normal()
+    else:
+        sd = np.sqrt(max(1 - rho ** 2, 1e-9))
+        z = rho * z_prev + sd * rng.normal()
+    u = float(np.clip(_norm_dist.cdf(z), 1e-6, 1 - 1e-6))
+    x = float(dist.ppf(u, *params))
+    return x, z
+
+
+# ----------------------------------------------------------------------------
 # multi-span Hawkes
 # ----------------------------------------------------------------------------
 
@@ -401,7 +481,7 @@ def rescale_within_spans(spans, hk, profile, offset_h):
 # simulation
 # ----------------------------------------------------------------------------
 
-def simulate_drawn(m, T_hours, rng, n_target=None):
+def simulate_drawn(m, T_hours, rng, n_target=None, dependence="ar1"):
     """Simulator A: span durations drawn from a fitted distribution.
 
     Known failure: span duration and event count are the same underlying
@@ -410,15 +490,26 @@ def simulate_drawn(m, T_hours, rng, n_target=None):
     because the contrast between the two is the argument for a latent-state
     model. `n_target` optionally truncates output to the real event count so
     downstream distribution shapes remain comparable.
+
+    `dependence` selects how successive span/dormancy draws relate:
+      "iid" -- the original behaviour, each draw independent of the last.
+      "ar1" -- Priority 1 item 1's fix: each draw correlated with the
+               previous draw of the SAME type via the copula/AR(1) chain in
+               ar1_step(), using the person's fitted rho (0.0 if unmeasured,
+               which makes this identical to "iid").
     """
     profile, off = m["profile"], m["offset_h"]
     mu, alpha, beta = (m["hawkes"][k] for k in ("mu", "alpha", "beta"))
     pmax = profile.max()
     t, events, guard = 0.0, [], 0
+    rho_span = m.get("span_rho", 0.0) if dependence == "ar1" else 0.0
+    rho_dorm = m.get("dormancy_rho", 0.0) if dependence == "ar1" else 0.0
+    z_span, z_dorm = None, None
 
     while t < T_hours and guard < 300000:
         guard += 1
-        span_len = float(np.clip(draw(m["span_fit"], rng)[0], 1 / 60, 24 * 14))
+        span_len_raw, z_span = ar1_step(m["span_fit"], rho_span, z_span, rng)
+        span_len = float(np.clip(span_len_raw, 1 / 60, 24 * 14))
         span_end = min(t + span_len, T_hours)
         hist, cur = [], t
         while cur < span_end and guard < 300000:
@@ -433,15 +524,15 @@ def simulate_drawn(m, T_hours, rng, n_target=None):
             if rng.random() <= lam / lam_bar:
                 hist.append(cur)
                 events.append(cur)
-        t = span_end + float(np.clip(draw(m["dormancy_fit"], rng)[0], m["D_hours"],
-                                     24 * 400))
+        dorm_raw, z_dorm = ar1_step(m["dormancy_fit"], rho_dorm, z_dorm, rng)
+        t = span_end + float(np.clip(dorm_raw, m["D_hours"], 24 * 400))
     ev = np.array(events)
     if n_target is not None and len(ev) > n_target:
         ev = ev[:n_target]
     return ev
 
 
-def simulate(m, T_hours, rng, t0_offset=0.0):
+def simulate(m, T_hours, rng, t0_offset=0.0, dependence="ar1"):
     """Alternating renewal simulation over the full timeline.
 
     Span termination is SELF-CONSISTENT rather than externally imposed. An
@@ -455,12 +546,18 @@ def simulate(m, T_hours, rng, t0_offset=0.0):
     boundary: a dormancy is drawn from the fitted distribution, the clock jumps
     forward, and the kernel history resets. Span durations are then an emergent
     property, which is exactly how they behave in the data.
+
+    `dependence`: see simulate_drawn(). Only the dormancy draw is a free
+    choice here (span "duration" is emergent, not drawn), so only the
+    dormancy chain's rho applies.
     """
     profile, off = m["profile"], m["offset_h"]
     hk = m["hawkes"]
     mu, alpha, beta = hk["mu"], hk["alpha"], hk["beta"]
     D = m["D_hours"]
     pmax = profile.max()
+    rho_dorm = m.get("dormancy_rho", 0.0) if dependence == "ar1" else 0.0
+    z_dorm = None
 
     t = t0_offset
     events = []
@@ -481,8 +578,8 @@ def simulate(m, T_hours, rng, t0_offset=0.0):
         # rate (fitted on ~2% of wall-clock time) runs across the whole
         # timeline, over-generating by ~50x.
         if t - last_event > D:
-            t = last_event + float(np.clip(draw(m["dormancy_fit"], rng)[0],
-                                           D, 24 * 400))
+            dorm_raw, z_dorm = ar1_step(m["dormancy_fit"], rho_dorm, z_dorm, rng)
+            t = last_event + float(np.clip(dorm_raw, D, 24 * 400))
             hist = []
             last_event = t
             continue
@@ -517,9 +614,16 @@ def build_person_model(g, D_hours):
     span_fit = fit_positive(sdur, "span_duration_h")
     dorm_fit = fit_positive(dorm, "dormancy_h")
 
+    # Priority 1 item 1: lag-1 dependence within each sojourn-type sequence
+    # (chronological order, same-type only -- see the block above draw()).
+    span_dep = fit_ar1_dependence(sdur, span_fit)
+    dorm_dep = fit_ar1_dependence(dorm, dorm_fit)
+
     return {
         "profile": profile, "offset_h": off, "hawkes": hk,
         "span_fit": span_fit, "dormancy_fit": dorm_fit,
+        "span_rho": span_dep["rho"], "dormancy_rho": dorm_dep["rho"],
+        "span_rho_n": span_dep["n"], "dormancy_rho_n": dorm_dep["n"],
         "D_hours": D_hours, "T": float(t[-1]),
         "spans": spans, "dormancies": dorm, "span_durations": sdur,
         "t": t,
@@ -543,6 +647,11 @@ def main():
                     help="drawn = span lengths sampled (over-generates ~7x); "
                          "endogenous = spans end when the process goes quiet "
                          "(fails outright: see README)")
+    ap.add_argument("--dependence", choices=["iid", "ar1"], default="ar1",
+                    help="ar1 (default) = consecutive same-type sojourns "
+                         "correlated via a Gaussian-copula AR(1) chain fit per "
+                         "person (Priority 1 item 1); iid = the original "
+                         "independent draws, kept for A/B comparison.")
     args = ap.parse_args()
 
     data, figs = Path(args.data), Path(args.figs)
@@ -620,6 +729,9 @@ def main():
             "dorm_q_err_upper": round(
                 m["dormancy_fit"]["fits"][m["dormancy_fit"]["best"]]["q_err_upper"], 3),
             "ks_within_span": round(ks.statistic, 3) if ks else np.nan,
+            # Priority 1 item 1: lag-1 dependence within each sojourn type
+            "span_rho": round(m["span_rho"], 3),
+            "dormancy_rho": round(m["dormancy_rho"], 3),
         })
         models[person] = m
         flag = " *AIC/AD disagree*" if m["dormancy_fit"]["selection_changed"] else ""
@@ -628,6 +740,7 @@ def main():
               f"alpha={rows[-1]['alpha']:.2f} "
               f"maxdorm={rows[-1]['max_dormancy_d']:.0f}d "
               f"dorm_dist={rows[-1]['dorm_dist']}(aic:{rows[-1]['dorm_dist_aic']}){flag} "
+              f"rho_span={rows[-1]['span_rho']} rho_dorm={rows[-1]['dormancy_rho']} "
               f"KS_span={rows[-1]['ks_within_span']}")
 
     res = pd.DataFrame(rows)
@@ -638,6 +751,11 @@ def main():
     print(f"\nAIC vs tail-weighted (AD) selection: dormancy distribution changed "
           f"for {n_dorm_changed}/{len(res)} people, span distribution for "
           f"{n_span_changed}/{len(res)} people.")
+    print(f"Lag-1 dependence (Priority 1 item 1), dependence={args.dependence}: "
+          f"median rho_span={res['span_rho'].median():.3f} "
+          f"(range {res['span_rho'].min():.2f} to {res['span_rho'].max():.2f}), "
+          f"median rho_dormancy={res['dormancy_rho'].median():.3f} "
+          f"(range {res['dormancy_rho'].min():.2f} to {res['dormancy_rho'].max():.2f})")
 
     # ---- simulate and store for evaluate.py --------------------------------
     if args.simulate:
@@ -645,9 +763,10 @@ def main():
         for person, m in models.items():
             reps = []
             for _ in range(args.simulate):
-                ev = (simulate_drawn(m, m["T"], rng, n_target=len(m["t"]))
+                ev = (simulate_drawn(m, m["T"], rng, n_target=len(m["t"]),
+                                     dependence=args.dependence)
                       if args.sim_mode == "drawn"
-                      else simulate(m, m["T"], rng))
+                      else simulate(m, m["T"], rng, dependence=args.dependence))
                 if len(ev) > 10:
                     reps.append(ev)
             sims[person] = reps
