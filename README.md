@@ -23,7 +23,11 @@ both how the simple version failed and what it took to fix it.
 | Adversarial AUC, M4 (fixed 24h threshold) | 0.951 (was 0.933) |
 | Adversarial AUC, M5 (two-state HSMM) | 0.895 |
 | Adversarial AUC, M5 + mean-matching fix | 0.909 |
-| **Adversarial AUC, M5 + EM convergence fix** | **0.890** |
+| Adversarial AUC, M5 + EM convergence fix | 0.890 |
+| **Adversarial AUC, 24 people / 45 repos, held out by person** | **0.884** |
+
+That last row is not directly comparable to the ones above it — see below,
+it changed for two entangled reasons, not one.
 
 That AUC column is the one that matters. A gradient-boosted classifier
 separates simulated histories from real ones despite excellent goodness-of-fit
@@ -58,8 +62,43 @@ threshold that separates "within span" from "dormancy" for this data — the
 two classes' gap-length ranges provably overlap. Current best guess is a
 structurally different problem: independent (even correlated) per-
 dormancy sampling can't reproduce genuine regime-level clustering of
-absences the way real behaviour does. See `ROADMAP.md` Resolved for every
-comparison table and the full root-cause writeups.
+absences the way real behaviour does — tested directly and also ruled out
+(see below). See `ROADMAP.md` Resolved for every comparison table and the
+full root-cause writeups.
+
+The regime-clustering guess was checked before building anything: real
+dormancy autocorrelation does persist well past lag 1 for some people
+(Kenneth Reitz's barely decays through lag 8), but correlating that
+persistence against how bad each person's `gap_p90` mismatch is runs
+BACKWARDS from the hypothesis (Spearman ρ = -0.48) — the least-structured
+people have the worst mismatch, not the most-structured ones. A different
+correlate came back significant instead: `ks_within_span` (ρ = +0.62,
+p = 0.03), pointing at the within-span Hawkes fit rather than the
+dormancy layer.
+
+That result is what prompted Priority 3 (dataset expansion) instead of a
+third latent state: `repos.txt` had said "add 30-60 more" since this
+project started and never had. Grew it from 10 repos to 45, deliberately
+mixing large multi-maintainer projects with solo/hobby-leaning ones, and
+modelled 24 people (capped at 3 per dominant repo, up from 12 uncapped).
+That surfaced a real bug: identity resolution merged 2066 emails into one
+fake "person" spanning every repo in the dataset, via `none@none` /
+`devnull@localhost` SVN-import placeholders and ordinary short local-parts
+(`me@`, `git@`, `github@`) that many unrelated people happened to share —
+invisible at 10 repos, unmissable at 45. Fixed with a denylist, a
+group-size cap, and (the part that actually worked) a post-hoc check that
+splits any implausibly large cluster back to singletons rather than
+trusting any single rule. `evaluate.py` was also fixed to hold out whole
+people, not windows (Priority 3's methodology item) — on the same 24-person
+dataset, that alone moves AUC from 0.917 (window-held-out, leaky) to 0.884
+(person-held-out, honest), in the opposite direction leakage would
+predict: the classifier was partly succeeding by memorising person-specific
+quirks, and removing that shortcut leaves a MILDER, more general defect.
+Net result: the model's core choices hold up on a bigger, more diverse,
+capped sample (0.884 across 14 different dominant repos, not a collapse),
+`gap_p90` is still the dominant feature and more clearly the next thing to
+work on, and the identity-resolution fix matters independently of any of
+this project's modelling questions. Full account in `ROADMAP.md` Resolved.
 
 The model went from a good *description* and a poor *generator* to a
 meaningfully better generator, and the gap between description and
@@ -323,6 +362,38 @@ experiments are recorded because ruling out two specific, previously
 plausible mechanisms is real progress even without a fix. Full account in
 `ROADMAP.md` Resolved.
 
+**10. Regime clustering, checked before building a third latent state, not
+after.** The natural next step for `gap_p90` looked like modelling
+regime-level absence clustering explicitly. Tested the premise first:
+real dormancy autocorrelation does persist past lag 1 for some people, but
+correlating "how much long-range structure a person has" against "how bad
+their `gap_p90` mismatch is" runs backwards from the hypothesis (Spearman
+ρ = -0.48, n=12) — least-structured people have the worst mismatch, not
+the most-structured ones. A different, statistically significant correlate
+(`ks_within_span`, ρ = +0.62, p = 0.03) points at the within-span Hawkes
+fit instead. Building the regime model would have targeted the wrong
+layer; not built.
+
+**11. A real identity-resolution bug, invisible at 10 repos, unmissable at
+45.** Expanding the dataset (Priority 3) merged 2066 distinct emails into
+one fake "person" spanning every repo, via SVN-import placeholder emails
+(`none@none`, `devnull@localhost`) and ordinary short local-parts (`me@`,
+`git@`) that many unrelated people happened to share — `resolve_identities()`'s
+rule 3 (shared email local-part = shared person) had no way to tell a
+placeholder or a coincidence from a real multi-domain alias. Two per-rule
+guards each looked sufficient and weren't (union-find composes many small,
+individually-plausible merges into one giant component); what actually
+fixed it was a post-hoc check on the RESULT — any cluster bigger than 15
+emails is treated as a false merge and split back to singletons, no real
+person has that many git emails. A second bug, one step downstream, was
+found the same way: `model.py`/`hsmm.py`/`evaluate.py` all group by
+display NAME, not the resolved identity, so distinct people sharing a
+common first name ("Alex", "Michael") were re-colliding after resolution
+was already correct. Fixed by disambiguating repeated display names.
+Neither bug mattered at the old 10-repo scale; both were found by checking
+outputs for implausible results, not by auditing the resolution code in
+the abstract.
+
 ## Roadmap
 
 **Done: the two-state hidden semi-Markov model** (`hsmm.py`, negative result
@@ -341,46 +412,67 @@ cause instead.
 destabilised. All 12 people now converge, and `gap_p90` importance dropped
 substantially as a side effect.
 
-**Tried and ruled out this session (negative result 9): two `gap_p90` fix
-attempts, both negative.** Turning off `simulate_drawn()`'s truncation
-didn't move `gap_p90` at all (falsifies last session's leading
-hypothesis). Switching to the truncation-free `simulate()` no longer
-causes runaway (fixed as a side effect of the EM convergence fix), but
-under-generates broadly instead, because HSMM's within-span/dormancy
-boundary is not reducible to any single fixed threshold for this data
-(demonstrated, not assumed — the two classes' gap-length ranges overlap
-for the same people).
+**Tried and ruled out (negative result 9): two `gap_p90` fix attempts,
+both negative.** Turning off `simulate_drawn()`'s truncation didn't move
+`gap_p90` at all (falsifies the earlier truncation hypothesis). Switching
+to the truncation-free `simulate()` no longer causes runaway (fixed as a
+side effect of the EM convergence fix), but under-generates broadly
+instead, because HSMM's within-span/dormancy boundary is not reducible to
+any single fixed threshold for this data (demonstrated, not assumed — the
+two classes' gap-length ranges overlap for the same people).
+
+**Also ruled out (negative result 10): regime-duration clustering.**
+Checked before building a third latent state — real long-range dormancy
+autocorrelation exists for some people but correlates BACKWARDS with
+`gap_p90` mismatch severity (Spearman ρ = -0.48). `ks_within_span`
+(within-span Hawkes fit quality) is the significant correlate instead
+(ρ = +0.62, p = 0.03), pointing at the excitation kernel, not the
+dormancy layer.
+
+**Done: Priority 3, dataset expansion** (negative result 11 for the
+identity-resolution bug found along the way) — 10→45 repos, 12→24 modelled
+people, per-repo cap, per-person weighting reported, and `evaluate.py`
+fixed to hold out whole people. AUC 0.884 on the bigger, honestly-evaluated
+sample — not directly comparable to earlier numbers (two things changed
+at once: more/different data, and a real methodology fix that itself moved
+AUC from 0.917 to 0.884 on identical data) but the core modelling choices
+hold up, and `gap_p90` is unambiguously the next thing to work on.
 
 **Next:**
-- `gap_p90`/`hour_conc` are still the top two features. Best remaining
-  hypothesis, untested: independent (even AR(1)-correlated) per-dormancy
-  sampling from a single fitted marginal can't reproduce genuine
-  regime-level clustering of real absences (a quiet quarter as one
-  correlated low-activity period, not a single long duration draw).
-  Testing that means modelling regime duration directly — a third latent
-  state, or explicit run-length structure on the existing HSMM — a bigger
-  change than a simulator patch, not started.
+- `gap_p90`/`hour_conc` are still the top two features, more clearly so
+  now that evaluation doesn't leak person identity (`gap_p90` importance
+  0.067 on the 24-person honest evaluation). The `ks_within_span`
+  correlation from negative result 10 is the live lead: try fitting the
+  excitation kernel non-parametrically instead of assuming exponential
+  decay (see "also worth doing" below, now promoted to the top candidate
+  rather than a someday item).
 - The non-stationarity idea from Priority 1 item 3 (a contributor's
   dormancy distribution in year one differs from year five) is downgraded,
   not cancelled: it was only motivated by `n_active_days` staying high, and
   that's no longer the case.
 
 Also worth doing:
-- Fit the excitation kernel non-parametrically (it is assumed exponential here;
-  a power law may fit better and would change the α interpretation).
-- Sample many more authors. Current results come from a handful of Python
-  open-source maintainers, which is not "developers" in any general sense.
 - Model commit size jointly with timing — larger diffs plausibly follow longer
   gaps, and the current model ignores marks entirely.
+- The 3 largest people in the expanded cohort (Ask Solem, Will McGugan,
+  Tim Graham) got fewer EM iterations than the rest (1-3 instead of 5),
+  purely for compute budget — not shown to matter for fit quality (see
+  Priority 3 in `ROADMAP.md` Resolved) but untested whether more iterations
+  would change that.
 
 ## Sampling caveats
 
-Results come from a small set of mature Python open-source projects. These
-authors are unrepresentative in obvious ways: they are maintainers rather than
-employees, they work asynchronously across timezones, and their commit
-discipline is better than average. Nothing here should be read as a claim about
-developers generally. The pipeline is the contribution; the parameter values
-are illustrative.
+Results come from 45 public Python repositories (up from 10), deliberately
+mixed between large multi-maintainer projects (django, numpy, pandas,
+scikit-learn, matplotlib, celery, ...) and solo/hobby-leaning ones
+(fastapi, rich, textual, anyio, loguru, ...), with the 24 modelled people
+capped at 3 per dominant repo so no single project dominates the sample.
+Still unrepresentative in obvious ways: every person here is a maintainer
+of a popular open-source project rather than an employee, they work
+asynchronously across timezones, and their commit discipline is better
+than average. Nothing here should be read as a claim about developers
+generally. The pipeline is the contribution; the parameter values are
+illustrative.
 
 ## Requirements
 

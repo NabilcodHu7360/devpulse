@@ -31,7 +31,7 @@ import numpy as np
 import pandas as pd
 from sklearn.ensemble import HistGradientBoostingClassifier
 from sklearn.inspection import permutation_importance
-from sklearn.model_selection import cross_val_predict, StratifiedKFold
+from sklearn.model_selection import cross_val_predict, StratifiedGroupKFold
 from sklearn.metrics import roc_auc_score, roc_curve
 
 WINDOW_DAYS = 30
@@ -102,18 +102,29 @@ def main():
 
     X = pd.DataFrame(X)
     y = np.array(y)
+    who = np.array(who)
     print(f"windows: {len(y)}  real={np.sum(y==0)}  simulated={np.sum(y==1)}")
     if len(np.unique(y)) < 2 or len(y) < 40:
         print("Not enough windows -- simulate more replicates.")
         return
 
+    # Priority 3: hold out whole PEOPLE, not windows. StratifiedKFold-by-
+    # window let windows from the same person appear in both train and test
+    # -- a classifier can learn "this looks like Kenneth Reitz's rhythm" from
+    # one window and use it on another window of the SAME person's real vs
+    # simulated data, which leaks person-specific signal into what's supposed
+    # to be a held-out generalisation test. StratifiedGroupKFold groups by
+    # `who` (person) so every window from a given person is in exactly one
+    # fold, while still balancing real/simulated within each fold as well as
+    # the grouping constraint allows.
+    n_splits = min(5, pd.Series(who).nunique())
     clf = HistGradientBoostingClassifier(max_iter=300, learning_rate=0.08,
                                          random_state=0)
-    cv = StratifiedKFold(5, shuffle=True, random_state=0)
-    prob = cross_val_predict(clf, X, y, cv=cv, method="predict_proba")[:, 1]
+    cv = StratifiedGroupKFold(n_splits, shuffle=True, random_state=0)
+    prob = cross_val_predict(clf, X, y, cv=cv, groups=who, method="predict_proba")[:, 1]
     auc = roc_auc_score(y, prob)
     print(f"\nadversarial AUC = {auc:.3f}   (0.5 = indistinguishable, "
-          f"1.0 = trivially separable)")
+          f"1.0 = trivially separable)  [{n_splits}-fold, held out by person]")
 
     clf.fit(X, y)
     imp = permutation_importance(clf, X, y, n_repeats=10, random_state=0,

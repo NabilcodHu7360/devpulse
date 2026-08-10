@@ -1,13 +1,25 @@
 person,n_windows,auc
-David Lord,330,0.913
-S.Y. Lee,224,0.916
-Armin Ronacher,160,0.917
-Chris Smith,836,0.947
-Kenneth Reitz,498,0.954
-mwaskom,338,0.955
-Mateusz Paprocki,342,0.957
-Matthew Rocklin,101,0.959
-Oscar Benjamin,429,0.959
-Hynek Schlawack,268,0.964
-Aaron Meurer,562,0.98
-Andrey Rakhmatullin,115,0.994
+Adrian Holovaty,293,0.76
+Charles Harris,1069,0.835
+Ben Darnell,505,0.846
+Oscar Benjamin,484,0.856
+Alex Gaynor,982,0.86
+Chris Smith,758,0.861
+Armin Ronacher,527,0.871
+Michael Waskom,485,0.88
+Elliott Sales de Andrade,722,0.886
+Mariusz Felisiak,639,0.892
+Jeff Forcier,767,0.895
+Thomas A Caswell,862,0.895
+Aaron Meurer,751,0.896
+Paul Kehrer,623,0.909
+Jeff Reback,500,0.92
+Sebastian Berg,550,0.928
+jbrockmendel,619,0.928
+Tim Graham,709,0.938
+Antony Lee,770,0.953
+Wes McKinney,305,0.976
+Andrew Svetlov,498,0.98
+Will McGugan,545,0.983
+Tom Christie,593,0.992
+Ask Solem,505,0.998

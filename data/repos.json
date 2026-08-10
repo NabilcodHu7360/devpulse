@@ -67,5 +67,249 @@
     "squash_fraction": 0.316,
     "noreply_fraction": 0.041,
     "n_commits_kept": 50787
+  },
+  "tiangolo/fastapi": {
+    "status": "ok",
+    "n_commits_raw": 7719,
+    "squash_fraction": 0.006,
+    "noreply_fraction": 0.258,
+    "n_commits_kept": 4351
+  },
+  "pydantic/pydantic": {
+    "status": "ok",
+    "n_commits_raw": 8550,
+    "squash_fraction": 0.03,
+    "noreply_fraction": 0.637,
+    "n_commits_kept": 7945
+  },
+  "agronholm/anyio": {
+    "status": "ok",
+    "n_commits_raw": 1593,
+    "squash_fraction": 0.206,
+    "noreply_fraction": 0.112,
+    "n_commits_kept": 1450
+  },
+  "Delgan/loguru": {
+    "status": "dropped_squash_workflow",
+    "n_commits_raw": 1041,
+    "squash_fraction": 0.519,
+    "noreply_fraction": 0.182
+  },
+  "benoitc/gunicorn": {
+    "status": "ok",
+    "n_commits_raw": 3442,
+    "squash_fraction": 0.241,
+    "noreply_fraction": 0.06,
+    "n_commits_kept": 3427
+  },
+  "pytest-dev/pytest": {
+    "status": "ok",
+    "n_commits_raw": 13894,
+    "squash_fraction": 0.29,
+    "noreply_fraction": 0.115,
+    "n_commits_kept": 12708
+  },
+  "celery/celery": {
+    "status": "ok",
+    "n_commits_raw": 13297,
+    "squash_fraction": 0.198,
+    "noreply_fraction": 0.053,
+    "n_commits_kept": 12992
+  },
+  "tornadoweb/tornado": {
+    "status": "ok",
+    "n_commits_raw": 4080,
+    "squash_fraction": 0.257,
+    "noreply_fraction": 0.015,
+    "n_commits_kept": 4043
+  },
+  "aio-libs/aiohttp": {
+    "status": "ok",
+    "n_commits_raw": 13201,
+    "squash_fraction": 0.058,
+    "noreply_fraction": 0.327,
+    "n_commits_kept": 9036
+  },
+  "psf/black": {
+    "status": "ok",
+    "n_commits_raw": 2386,
+    "squash_fraction": 0.078,
+    "noreply_fraction": 0.365,
+    "n_commits_kept": 2180
+  },
+  "pallets/jinja": {
+    "status": "ok",
+    "n_commits_raw": 2351,
+    "squash_fraction": 0.157,
+    "noreply_fraction": 0.068,
+    "n_commits_kept": 2230
+  },
+  "pallets/werkzeug": {
+    "status": "ok",
+    "n_commits_raw": 4410,
+    "squash_fraction": 0.243,
+    "noreply_fraction": 0.053,
+    "n_commits_kept": 4241
+  },
+  "urllib3/urllib3": {
+    "status": "ok",
+    "n_commits_raw": 4152,
+    "squash_fraction": 0.203,
+    "noreply_fraction": 0.093,
+    "n_commits_kept": 4006
+  },
+  "encode/httpx": {
+    "status": "ok",
+    "n_commits_raw": 1575,
+    "squash_fraction": 0.004,
+    "noreply_fraction": 0.187,
+    "n_commits_kept": 1425
+  },
+  "encode/starlette": {
+    "status": "ok",
+    "n_commits_raw": 1691,
+    "squash_fraction": 0.014,
+    "noreply_fraction": 0.205,
+    "n_commits_kept": 1531
+  },
+  "encode/django-rest-framework": {
+    "status": "ok",
+    "n_commits_raw": 7574,
+    "squash_fraction": 0.066,
+    "noreply_fraction": 0.069,
+    "n_commits_kept": 7549
+  },
+  "paramiko/paramiko": {
+    "status": "ok",
+    "n_commits_raw": 3080,
+    "squash_fraction": 0.273,
+    "noreply_fraction": 0.004,
+    "n_commits_kept": 3080
+  },
+  "PyCQA/pylint": {
+    "status": "ok",
+    "n_commits_raw": 10233,
+    "squash_fraction": 0.309,
+    "noreply_fraction": 0.269,
+    "n_commits_kept": 9371
+  },
+  "PyCQA/flake8": {
+    "status": "ok",
+    "n_commits_raw": 1783,
+    "squash_fraction": 0.187,
+    "noreply_fraction": 0.068,
+    "n_commits_kept": 1678
+  },
+  "python-poetry/poetry": {
+    "status": "ok",
+    "n_commits_raw": 4064,
+    "squash_fraction": 0.392,
+    "noreply_fraction": 0.213,
+    "n_commits_kept": 3969
+  },
+  "Textualize/rich": {
+    "status": "ok",
+    "n_commits_raw": 3450,
+    "squash_fraction": 0.048,
+    "noreply_fraction": 0.083,
+    "n_commits_kept": 3319
+  },
+  "Textualize/textual": {
+    "status": "ok",
+    "n_commits_raw": 11438,
+    "squash_fraction": 0.04,
+    "noreply_fraction": 0.121,
+    "n_commits_kept": 11436
+  },
+  "msiemens/tinydb": {
+    "status": "ok",
+    "n_commits_raw": 701,
+    "squash_fraction": 0.146,
+    "noreply_fraction": 0.047,
+    "n_commits_kept": 700
+  },
+  "ijl/orjson": {
+    "status": "ok",
+    "n_commits_raw": 774,
+    "squash_fraction": 0.322,
+    "noreply_fraction": 0.005,
+    "n_commits_kept": 774
+  },
+  "jd/tenacity": {
+    "status": "ok",
+    "n_commits_raw": 520,
+    "squash_fraction": 0.19,
+    "noreply_fraction": 0.135,
+    "n_commits_kept": 500
+  },
+  "rq/rq": {
+    "status": "ok",
+    "n_commits_raw": 2210,
+    "squash_fraction": 0.1,
+    "noreply_fraction": 0.101,
+    "n_commits_kept": 2150
+  },
+  "kennethreitz/maya": {
+    "status": "ok",
+    "n_commits_raw": 302,
+    "squash_fraction": 0.119,
+    "noreply_fraction": 0.013,
+    "n_commits_kept": 302
+  },
+  "pyca/cryptography": {
+    "status": "ok",
+    "n_commits_raw": 13885,
+    "squash_fraction": 0.085,
+    "noreply_fraction": 0.328,
+    "n_commits_kept": 9538
+  },
+  "fabric/fabric": {
+    "status": "ok",
+    "n_commits_raw": 4543,
+    "squash_fraction": 0.146,
+    "noreply_fraction": 0.0,
+    "n_commits_kept": 4543
+  },
+  "PyGithub/PyGithub": {
+    "status": "ok",
+    "n_commits_raw": 2599,
+    "squash_fraction": 0.07,
+    "noreply_fraction": 0.075,
+    "n_commits_kept": 2562
+  },
+  "django/django": {
+    "status": "ok",
+    "n_commits_raw": 52064,
+    "squash_fraction": 0.445,
+    "noreply_fraction": 0.041,
+    "n_commits_kept": 52059
+  },
+  "numpy/numpy": {
+    "status": "ok",
+    "n_commits_raw": 36267,
+    "squash_fraction": 0.408,
+    "noreply_fraction": 0.07,
+    "n_commits_kept": 35666
+  },
+  "pandas-dev/pandas": {
+    "status": "ok",
+    "n_commits_raw": 38462,
+    "squash_fraction": 0.142,
+    "noreply_fraction": 0.264,
+    "n_commits_kept": 38275
+  },
+  "scikit-learn/scikit-learn": {
+    "status": "ok",
+    "n_commits_raw": 35379,
+    "squash_fraction": 0.302,
+    "noreply_fraction": 0.118,
+    "n_commits_kept": 34693
+  },
+  "matplotlib/matplotlib": {
+    "status": "ok",
+    "n_commits_raw": 38035,
+    "squash_fraction": 0.377,
+    "noreply_fraction": 0.097,
+    "n_commits_kept": 37897
   }
 }

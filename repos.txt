@@ -13,7 +13,42 @@ mwaskom/seaborn
 pydata/patsy
 sympy/sympy
 #
-# Add 30-60 more. Good sources for candidates:
-#   - your own starred repos
-#   - the dependency lists of packages you actually use
-#   - GitHub search sorted by stars, but NOT only that (biases corporate)
+# Large, multi-maintainer (batch 2 -- Priority 3 dataset expansion)
+django/django
+pytest-dev/pytest
+numpy/numpy
+pandas-dev/pandas
+scikit-learn/scikit-learn
+matplotlib/matplotlib
+celery/celery
+tornadoweb/tornado
+aio-libs/aiohttp
+psf/black
+pallets/jinja
+pallets/werkzeug
+urllib3/urllib3
+encode/httpx
+encode/starlette
+encode/django-rest-framework
+paramiko/paramiko
+PyCQA/pylint
+PyCQA/flake8
+python-poetry/poetry
+#
+# Solo/hobby-leaning or smaller, more concentrated (deliberately, per repos.txt's
+# own note above -- stars-only sampling biases toward corporate/team repos)
+tiangolo/fastapi
+pydantic/pydantic
+Textualize/rich
+Textualize/textual
+agronholm/anyio
+Delgan/loguru
+benoitc/gunicorn
+msiemens/tinydb
+ijl/orjson
+jd/tenacity
+rq/rq
+kennethreitz/maya
+pyca/cryptography
+fabric/fabric
+PyGithub/PyGithub

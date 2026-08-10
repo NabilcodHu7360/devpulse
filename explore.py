@@ -46,6 +46,23 @@ def email_local(e):
     return str(e).split("@")[0].lower()
 
 
+# Placeholder/generic email local-parts seen in the wild, mostly from SVN/CVS
+# history imported into git without real author metadata (sympy's early
+# history uses "devnull@localhost" and "none@none" for dozens of genuinely
+# different people). Found via the Priority 3 dataset expansion: at 10 repos
+# this never mattered (thousands of authors, none collided); at 45 repos it
+# merged 2066 distinct emails into one fake "Antony Lee" super-identity via
+# rule 3 below, since every author using one of these placeholders shares the
+# same local-part regardless of who they actually are. Rule 3 treats a shared
+# local-part as evidence of a shared PERSON -- true for "mwaskom@gmail.com"
+# and "mwaskom@uw.edu", false for a placeholder every stub author shares.
+PLACEHOLDER_LOCALS = {
+    "none", "devnull", "unknown", "user", "root", "admin", "noreply",
+    "null", "anonymous", "nobody", "test", "example", "n a", "info",
+    "contact", "webmaster", "git", "localhost", "changeme", "your",
+}
+
+
 def resolve_identities(df):
     """Merge author identities using three signals, in decreasing confidence:
       1. identical normalised full name
@@ -97,15 +114,57 @@ def resolve_identities(df):
 
     for _, r in ids.iterrows():
         el = re.sub(r"[^a-z]", "", r["elocal"])
+        if el in PLACEHOLDER_LOCALS:
+            continue
         for cand in name_forms.get(el, []):
             union(cand, r["author_email"])
 
-    # rule 3: identical email local-part across different domains
+    # rule 3: identical email local-part across different domains. Guarded
+    # two ways, both found necessary by the Priority 3 dataset expansion:
+    # PLACEHOLDER_LOCALS catches known generic stand-ins by name
+    # (devnull@localhost, none@none, ...), but that denylist is necessarily
+    # incomplete -- at 45 repos, ordinary-looking short local-parts
+    # ("github@...", "me@...", "sam@...") independently chosen by MANY
+    # unrelated people were enough to chain-merge 2066 emails into one fake
+    # identity via transitive union-find, even with the placeholder words
+    # excluded. A real single person rarely uses more than a handful of
+    # emails across a career; MAX_SHARED_LOCAL_GROUP (4) treats a
+    # shared-local-part group bigger than that as a coincidental generic
+    # word, not evidence of one person, and skips the merge entirely rather
+    # than guessing which subset (if any) is real.
+    MAX_SHARED_LOCAL_GROUP = 4
     for _, grp in ids.groupby("elocal"):
-        if len(grp) > 1 and len(grp["elocal"].iloc[0]) > 3:
+        el0 = grp["elocal"].iloc[0]
+        if (1 < len(grp) <= MAX_SHARED_LOCAL_GROUP and len(el0) > 3
+                and el0 not in PLACEHOLDER_LOCALS):
             emails = grp["author_email"].tolist()
             for e in emails[1:]:
                 union(emails[0], e)
+
+    # Post-hoc sanity check, independent of which rule(s) built a cluster.
+    # Per-rule caps (PLACEHOLDER_LOCALS, MAX_SHARED_LOCAL_GROUP) each look
+    # safe in isolation but union-find composes them: many individually-small,
+    # individually-plausible merges chained transitively into one 2066-email
+    # "Antony Lee" cluster covering Kenneth Reitz, Adrian Holovaty, Chris
+    # Smith, Andreas Mueller and dozens of other genuinely different people --
+    # found only by checking the RESULT, not by reasoning about any one rule.
+    # No real person has dozens of git emails; a cluster this big is always a
+    # false merge. MAX_CLUSTER_EMAILS splits any such cluster back to
+    # per-email singletons -- losing whatever few legitimate aliases were in
+    # it too, but that is the safe direction to be wrong in (matches this
+    # function's own stated design: "deliberately conservative... report the
+    # misses rather than pretending the problem is solved").
+    MAX_CLUSTER_EMAILS = 15
+    roots = {e: find(e) for e in parent}
+    cluster_sizes = pd.Series(list(roots.values())).value_counts()
+    oversized = set(cluster_sizes[cluster_sizes > MAX_CLUSTER_EMAILS].index)
+    split_clusters = {}
+    if oversized:
+        for e, r in list(roots.items()):
+            if r in oversized:
+                split_clusters.setdefault(r, 0)
+                split_clusters[r] += 1
+                parent[e] = e  # undo: each email is its own identity again
 
     mapping = {e: find(e) for e in parent}
     df = df.copy()
@@ -119,12 +178,43 @@ def resolve_identities(df):
     )
     df["person"] = df["person_id"].map(label)
 
+    # Disambiguate label collisions. person_id (the union-find root) is the
+    # real identity; "person" is just a display name for it, and every
+    # downstream script (model.py, hsmm.py, evaluate.py) groups by "person",
+    # not person_id. A generic first name ("Alex", "Michael", "unknown") is
+    # shared by many genuinely different people at this dataset's scale, so
+    # without this step those downstream scripts would silently re-merge
+    # distinct person_ids that happen to share a display name -- the same
+    # failure mode as the oversized-cluster bug above, but happening one
+    # step later, after correct resolution, because of what key gets used
+    # to read the result back. Found the same way: checking the output
+    # (multiple person_ids per label), not by reasoning about the label
+    # step in isolation.
+    dup_labels = df.groupby("person")["person_id"].nunique()
+    dup_labels = set(dup_labels[dup_labels > 1].index)
+    if dup_labels:
+        rank = (
+            df[df["person"].isin(dup_labels)]
+            .groupby(["person", "person_id"]).size()
+            .rename("n").reset_index()
+            .sort_values(["person", "n"], ascending=[True, False])
+        )
+        rank["suffix"] = rank.groupby("person").cumcount()
+        relabel = {
+            row.person_id: (row.person if row.suffix == 0 else f"{row.person} #{row.suffix + 1}")
+            for row in rank.itertuples()
+        }
+        df["person"] = df["person_id"].map(lambda pid: relabel.get(pid, label.get(pid)))
+
     n_before = df["author_email"].nunique()
     n_after = df["person_id"].nunique()
     merged = (
         df.groupby("person")["author_email"].nunique().sort_values(ascending=False)
     )
-    return df, {"emails": n_before, "people": n_after, "multi": merged[merged > 1]}
+    return df, {
+        "emails": n_before, "people": n_after, "multi": merged[merged > 1],
+        "clusters_split": split_clusters,
+    }
 
 
 # ----------------------------------------------------------------------------
@@ -212,6 +302,11 @@ def main():
     df, report = resolve_identities(df)
 
     print(f"identity resolution: {report['emails']} emails -> {report['people']} people")
+    if report["clusters_split"]:
+        print(f"  {len(report['clusters_split'])} oversized cluster(s) split back to "
+              f"singletons (>15 emails, treated as a false merge, not a real person):")
+        for root, n in sorted(report["clusters_split"].items(), key=lambda kv: -kv[1]):
+            print(f"    root={root}: {n} emails un-merged")
     if len(report["multi"]):
         print("  merged:")
         for person, n in report["multi"].items():

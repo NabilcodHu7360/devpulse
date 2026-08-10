@@ -11,10 +11,21 @@ but AUC ticked up and `gap_p90` got worse, not better — see Resolved) →
 which also got all 12 people fully converging for the first time (was
 9/12) and roughly halved `gap_p90`'s importance (0.043 → 0.021, now below
 its original post-HSMM value). Two more attempts to close the remaining
-`gap_p90`/`hour_conc` gap this session **both failed and stayed at
-0.890/0.895** — no code shipped from this round — but one of them
-falsifies last session's truncation hypothesis, and both narrow down what
-the real cause probably is (see Priority 2, "hybrid simulator, round 2").
+`gap_p90`/`hour_conc` gap that session **both failed and stayed at
+0.890/0.895** — no code shipped from that round — but one of them
+falsifies the earlier truncation hypothesis, and both narrow down what the
+real cause probably is (see Priority 2, "hybrid simulator, round 2"). A
+regime-duration hypothesis for `gap_p90` was tested directly and also
+rejected (checked before building anything) — see Priority 2, "regime
+clustering, tested and rejected". Priority 3 (dataset expansion, 10→45
+repos, 12→24 modelled people) then landed: **0.884** on the bigger,
+capped, more diverse cohort — but that number uses a fixed evaluation
+methodology (person-held-out, not window-held-out) as well as more data,
+and the two effects don't separate cleanly to a single delta; see
+Resolved for the controlled comparison that pulls them apart. A real
+identity-resolution bug was also found and fixed during the expansion,
+not a data quality problem this repo had needed to worry about at the
+old, smaller scale.
 
 ## What the evidence says
 
@@ -115,18 +126,23 @@ semi-Markov chain needs smoothing distributions with no closed form here.
 
 ## Priority 3 — dataset
 
-Current dataset is small and concentrated (9 people, top contributor 25% of
-commits). Concretely:
-
-- Expand to 40–60 repos, deliberately mixing solo/hobby repos with large
-  multi-maintainer projects. Do not sample by stars alone — it biases toward
-  corporate repos with bot-heavy, squash-merged histories.
-- Cap per-repo contribution so no single project dominates (`sympy` alone
-  contributes 50k commits and would swamp everything).
-- Report per-person weighting explicitly. Pooled fits are currently driven by
-  the highest-volume contributor.
-- Hold out whole people, not windows, for the adversarial evaluation — the
-  current split risks leaking person-specific signal into training.
+~~Current dataset is small and concentrated (9 people, top contributor 25%
+of commits).~~ **Done. repos.txt grew from 10 repos to 45 (its own comment
+had said "add 30-60 more" since the project started and this was never
+acted on). All four sub-items landed — see Resolved below for the full
+account, including a real data-quality bug found only because the dataset
+got bigger, not a clean rerun of the old pipeline on more data:**
+- ~~Expand to 40–60 repos, mixing solo/hobby with large multi-maintainer,
+  not stars-only.~~ Done — 45 repos, deliberately mixed (see repos.txt).
+- ~~Cap per-repo contribution.~~ Done — the 24 modelled people are capped
+  at 3 per dominant repo.
+- ~~Report per-person weighting explicitly.~~ Done —
+  `data/hsmm_fits.csv` now has a `dominant_repo` column per person.
+- ~~Hold out whole people, not windows, for adversarial evaluation.~~ Done
+  — `evaluate.py` now uses `StratifiedGroupKFold` grouped by person instead
+  of `StratifiedKFold` by window. This changed the AUC number itself, not
+  just the dataset size — see Resolved for why, and why that's a real
+  finding, not noise.
 
 ## Priority 4 — model comparison, properly
 
@@ -524,3 +540,168 @@ simulation code exists to test the model, and stays pointed at that.
   top of the existing two-state HSMM -- a bigger change than anything
   attempted so far in this repo, flagged for a future session rather than
   rushed.
+
+- **Regime clustering, tested and rejected -- before building the third
+  latent state the previous item flagged, not after.** The "regime
+  clustering" idea was concrete enough to test directly: if real absences
+  cluster into correlated low-activity REGIMES rather than being drawn
+  independently, real dormancy sequences should show autocorrelation well
+  beyond lag 1 (the only lag `fit_ar1_dependence` captures). Computed the
+  log-dormancy autocorrelation out to lag 8 for all 12 people. The pattern
+  is real for some people -- Kenneth Reitz's autocorrelation barely decays
+  through lag 8 (0.59 to 0.40), about 23x more persistent than his fitted
+  AR(1) rho alone would predict -- and absent for others (Hynek Schlawack,
+  Matthew Rocklin: near zero at every lag). But correlating "how much
+  long-range structure a person has" against "how bad their `gap_p90`
+  mismatch is" runs BACKWARDS from the hypothesis (Spearman rho = -0.48,
+  n=12): the people with the LEAST regime structure have the WORST
+  `gap_p90` mismatch, not the best. Regime-duration modelling would not
+  have targeted the actual problem. Checked other correlates instead of
+  stopping at the negative result: `ks_within_span` (Hawkes goodness-of-fit
+  inside active spans) correlates with the `gap_p90` gap at rho=+0.62,
+  p=0.03 -- the only one that clears conventional significance at n=12,
+  and it points at the within-span Hawkes fit (plausibly the assumed
+  exponential kernel shape), not the dormancy/regime layer, converging
+  with the already-listed "also worth doing" item about a non-parametric
+  excitation kernel. Not pursued further this session; the dataset
+  expansion below was prioritised instead.
+
+- **Priority 3: dataset expansion, 10→45 repos, 12→24 modelled people, a
+  real identity-resolution bug found and fixed, and an evaluation
+  methodology fix that moved the AUC number in its own right.**
+
+  `repos.txt` had 10 repos and its own comment had said "add 30-60 more"
+  since this project started -- never acted on until now. Added 35 more
+  (`git diff repos.txt` for the exact list), deliberately split into
+  large-multi-maintainer (django, numpy, pandas, scikit-learn, matplotlib,
+  celery, pytest, ...) and solo/hobby-leaning (fastapi, rich, textual,
+  anyio, loguru, tinydb, orjson, ...) -- the file's own note warns that
+  sampling by stars alone biases toward corporate, bot-heavy, squash-merged
+  repos, so this was a deliberate mix, not a "grab the top N by stars" pull.
+  Collected via `collect.py` in 10 chunks (network + `git log` parsing
+  bound, not fittable in one call), with `--min-commits 1` on every chunk
+  -- the default per-run author filter (200) would have split a real
+  cross-repo contributor's commits across chunks and silently dropped them
+  if no single chunk saw 200 of their commits, so filtering was deferred to
+  after the merge, where it can see each person's TOTAL count across all 45
+  repos. Result: 408,949 commits, 29,078 distinct emails, 216 people with
+  ≥300 commits (vs 12 before).
+
+  **Identity-resolution bug, found only because the dataset got bigger.**
+  Rerunning `explore.py`'s identity resolution on the merged data produced
+  a "person" credited with 48,013 commits across all 43 kept repos --
+  obviously wrong (nobody commits to every repo in the dataset). Traced it
+  to `resolve_identities()`'s rule 3 (same email local-part across
+  different domains, meant to catch e.g. `mwaskom@gmail.com` /
+  `mwaskom@uw.edu` as one person): SVN/CVS-imported history (sympy's early
+  years especially) uses placeholder emails like `none@none` and
+  `devnull@localhost` for dozens of genuinely different people, and rule 3
+  was treating the shared placeholder as evidence of a shared person. This
+  was always a latent bug -- at 10 repos, small enough and curated enough
+  that it never triggered. Fixed three ways, because each individually
+  looked sufficient and wasn't:
+  1. `PLACEHOLDER_LOCALS`, a denylist of known generic stand-ins
+     (`none`, `devnull`, `unknown`, `admin`, ...). Reduced the bad
+     cluster from 2011 emails to 1382 -- better, not fixed.
+  2. `MAX_SHARED_LOCAL_GROUP = 4` on rule 3: a real person rarely uses
+     more than a handful of emails, so a shared local-part group bigger
+     than that is treated as a coincidental generic word (`me@`, `git@`,
+     `github@`, `sam@` were each independently chosen by many unrelated
+     people) rather than evidence of one person, and skipped. Still didn't
+     fully fix it -- union-find composes many individually-small,
+     individually-plausible merges transitively into one giant component;
+     capping single-rule group size doesn't stop that.
+  3. A post-hoc sanity check on the RESULT rather than reasoning about any
+     one rule in isolation: any final cluster with more than
+     `MAX_CLUSTER_EMAILS = 15` distinct emails is treated as a false merge
+     (no real person has dozens of git emails) and split back to per-email
+     singletons. This is what actually fixed it -- 39 oversized clusters
+     caught and split on this run, the largest 1382 emails wide.
+
+  A second, related bug surfaced while checking the fix: even after
+  `person_id` (the real resolved identity) was correct, `model.py` /
+  `hsmm.py` / `evaluate.py` all group by `person` -- a DISPLAY NAME string
+  -- not `person_id`. Multiple different `person_id`s sharing a common
+  first name ("Alex", "Michael", "unknown") were re-colliding at the
+  point the display name gets used as a join key, one step downstream of
+  where identity resolution itself was already correct. Fixed by
+  disambiguating: any display name shared by more than one `person_id`
+  gets a `#2`, `#3`, ... suffix, ranked by commit count, so `model.py` and
+  `hsmm.py` see the right number of distinct people. (One case,
+  "Kenneth Reitz #2", is very plausibly a second real person who happens
+  to share a name, not a resolution error -- left as-is rather than
+  guessed at further, consistent with this function's stated "deliberately
+  conservative" design.) Both fixes are in `explore.py`, and both were
+  found by checking the RESULT (an implausible commit count, a name that
+  shouldn't repeat), not by auditing the identity-resolution code in the
+  abstract -- worth remembering next time this pipeline is pointed at a
+  bigger or differently-sourced dataset.
+
+  **Person selection**, applying the "cap per-repo contribution" and
+  "report per-person weighting" sub-items together: ranked the 216
+  qualifying people by commit count, greedily selected the top-ranked
+  person from each dominant repo up to a cap of 3 people per repo, skipping
+  anyone who'd push a repo over the cap, until reaching 24 people (double
+  the old cohort). Repo composition: 4 repos contribute 3 people each
+  (pandas, django, matplotlib, sympy), 2 contribute 2 (pyca/cryptography,
+  numpy), the remaining 8 people are one each from 8 different repos --
+  `dominant_repo` is now a column in `data/hsmm_fits.csv` per Priority 3's
+  "report per-person weighting explicitly".
+
+  **Evaluation methodology fix, and why it changes the AUC number on its
+  own.** `evaluate.py` used `StratifiedKFold` over WINDOWS: a classifier
+  could see other windows from the same person (real AND simulated) during
+  training and use person-specific memorised patterns to separate real
+  from fake for THAT person specifically at test time -- exactly the
+  leakage Priority 3's brief named. Switched to `StratifiedGroupKFold`
+  grouped by person, so every window from a given person is in exactly one
+  fold. Controlled comparison, same 24-person dataset, same simulations,
+  only the CV scheme differs:
+
+  | Evaluation | Adversarial AUC |
+  |---|---|
+  | Window-held-out (old, leaky) | 0.917 |
+  | Person-held-out (new, correct) | **0.884** |
+
+  Direction matters here: person-held-out AUC is LOWER, not higher.
+  Read together with what changed, this makes sense rather than being a
+  surprise -- window leakage let the classifier partly succeed by
+  memorising a specific person's idiosyncratic real-data quirks (an easier
+  task than genuinely detecting what's wrong with the simulator), and
+  removing that shortcut leaves only the cross-person-generalisable defects,
+  which are milder. Every AUC number reported earlier in this document
+  (0.933 through 0.890) was measured under the leaky methodology -- not
+  wrong exactly, since the ranking of fixes against each other under a
+  constant methodology is still informative, but not directly comparable
+  in absolute terms to 0.884 from here on.
+
+  **Combined result on the expanded, capped, honestly-evaluated dataset**:
+  adversarial AUC = 0.884, all 24 people fully fit (5 people needed a
+  reduced EM iteration count -- 1 to 3 instead of 5 -- purely for compute
+  budget on this session's hardware; reported plainly via
+  `em_iters_requested`/`em_iters_completed` in `data/hsmm_fits.csv`, same
+  transparency convention as `stopped_early` elsewhere in this file).
+  `gap_p90` remains the dominant adversarial feature and is, in absolute
+  terms, MORE dominant under the honest evaluation (0.067) than under the
+  old leaky one on the smaller dataset (0.021) -- expected, since the
+  person-held-out test is a harder, more revealing test overall, not a
+  gentler one. Per-person AUC ranges from 0.760 (Adrian Holovaty, well
+  modelled) to 0.998 (Ask Solem, poorly modelled); checked whether this
+  tracks the reduced-iteration people specifically and it does not cleanly
+  -- Alex Gaynor (3 iterations) is one of the better-modelled people
+  (0.860) while Tom Christie and Andrew Svetlov (full 5 iterations) are
+  among the worst (0.992, 0.980) -- ruling out "fewer EM iterations" as
+  the main driver of per-person fit quality, rather than assuming it and
+  moving on. `data/adversarial_auc.csv` has the full per-person table.
+
+  Bottom line, stated the way this document tries to state every result:
+  the core modelling choices from this whole project (Hawkes + HSMM +
+  AR(1) sojourns + the mean-matching and convergence fixes) hold up on a
+  materially bigger and more diverse sample -- 0.884 on 24 people across
+  14 different dominant repos is in the same range as the smaller
+  dataset's numbers, not a collapse. But the specific number moved for two
+  entangled reasons (more/different data, and a real methodology
+  correction), a genuine data-quality bug was hiding in plain sight until
+  the dataset grew past the point where it stayed invisible, and `gap_p90`
+  is not solved by any of this -- it is, if anything, more clearly the
+  right thing to work on next.
