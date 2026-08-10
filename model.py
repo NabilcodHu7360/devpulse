@@ -15,7 +15,10 @@ Supersedes the first dormancy attempt, which had three defects:
      so simulation could not extrapolate and the long-gap lobe was missing.
 
 Structure:  [active span: modulated Hawkes] -- [dormancy] -- [active span] ...
-Both sojourn distributions are now fitted (lognormal / weibull / gamma by AIC).
+Both sojourn distributions are fitted against four candidates -- lognormal,
+Weibull, gamma, and a gamma-body/generalised-Pareto-tail splice -- and the
+winner is chosen by a tail-weighted Anderson-Darling statistic, not AIC.
+AIC is reported alongside for audit (see fit_positive / SplicedGPD).
 
 Usage:
     python src/model.py --data data --figs figs --dormancy-hours 24 --simulate 5
@@ -34,10 +37,128 @@ import numpy as np
 import pandas as pd
 from scipy.optimize import minimize
 from scipy.stats import gamma as gamma_dist
+from scipy.stats import genpareto
 from scipy.stats import kstest, lognorm, weibull_min
 
 HOURS_PER_WEEK = 168
-CANDIDATE_DISTS = {"lognorm": lognorm, "weibull": weibull_min, "gamma": gamma_dist}
+
+
+# ----------------------------------------------------------------------------
+# spliced gamma-body / generalised-Pareto-tail distribution
+# ----------------------------------------------------------------------------
+#
+# gap_p90 is the single strongest adversarial-classifier feature (see
+# ROADMAP.md), which points at the upper tail specifically. lognorm/weibull/
+# gamma are each fit over the WHOLE range, so a bulk that is 90% of the mass
+# dominates the fit and the tail is whatever falls out. This candidate fits
+# the tail on its own terms: everything below a threshold u is gamma, and the
+# exceedances above u are fit as a generalised Pareto (the standard
+# peaks-over-threshold approach in extreme value theory). u is fixed at a
+# stated quantile of the data, not chosen by the fit -- the project's rule,
+# from a previous incident where a threshold silently selected 3.4 hours and
+# called a lunch break "dormancy" (see README, "Negative results").
+
+class SplicedGPD:
+    """Gamma body below threshold u (== q_threshold quantile of the data),
+    generalised Pareto tail above it. Implements the slice of the
+    scipy.stats interface this module relies on (fit/logpdf/cdf/ppf/rvs) so
+    it can sit in CANDIDATE_DISTS next to the scipy distributions.
+
+    params tuple, in order: (u, p_exceed, gamma_a, gamma_loc, gamma_scale,
+    gpd_shape, gpd_scale). p_exceed is the empirical fraction of the data
+    above u, not fit -- it is what makes the CDF continuous at u by
+    construction.
+    """
+    name = "gpd_tail"
+    q_threshold = 0.90  # explicit choice: matches gap_p90, the flagged feature
+
+    @classmethod
+    def fit(cls, x, floc=0):
+        x = np.sort(np.asarray(x, float))
+        n = len(x)
+        u = float(np.quantile(x, cls.q_threshold))
+        exceed = x[x > u] - u
+        if len(exceed) < 8:
+            raise RuntimeError("fewer than 8 exceedances above threshold; "
+                               "cannot fit a stable GPD tail")
+        ga, gloc, gscale = gamma_dist.fit(x, floc=0)
+        c, _, scale = genpareto.fit(exceed, floc=0)
+        p_exceed = len(exceed) / n
+        return (u, float(p_exceed), float(ga), float(gloc), float(gscale),
+                float(c), float(scale))
+
+    @staticmethod
+    def _unpack(params):
+        u, p_exceed, ga, gloc, gscale, c, scale = params
+        return u, p_exceed, ga, gloc, gscale, c, scale
+
+    @classmethod
+    def logpdf(cls, x, *params):
+        u, p_exceed, ga, gloc, gscale, c, scale = cls._unpack(params)
+        x = np.atleast_1d(np.asarray(x, float))
+        out = np.full(x.shape, -np.inf)
+        below, above = x <= u, x > u
+        body_norm = max(gamma_dist.cdf(u, ga, gloc, gscale), 1e-12)
+        if below.any():
+            out[below] = (np.log(max(1 - p_exceed, 1e-12))
+                          + gamma_dist.logpdf(x[below], ga, gloc, gscale)
+                          - np.log(body_norm))
+        if above.any():
+            out[above] = (np.log(max(p_exceed, 1e-12))
+                          + genpareto.logpdf(x[above] - u, c, 0, scale))
+        return out
+
+    @classmethod
+    def cdf(cls, x, *params):
+        u, p_exceed, ga, gloc, gscale, c, scale = cls._unpack(params)
+        x = np.atleast_1d(np.asarray(x, float))
+        out = np.empty(x.shape)
+        below, above = x <= u, x > u
+        body_norm = max(gamma_dist.cdf(u, ga, gloc, gscale), 1e-12)
+        if below.any():
+            out[below] = (1 - p_exceed) * (gamma_dist.cdf(x[below], ga, gloc, gscale)
+                                           / body_norm)
+        if above.any():
+            out[above] = (1 - p_exceed) + p_exceed * genpareto.cdf(x[above] - u, c, 0, scale)
+        return np.clip(out, 0.0, 1.0)
+
+    @classmethod
+    def ppf(cls, q, *params):
+        u, p_exceed, ga, gloc, gscale, c, scale = cls._unpack(params)
+        q = np.atleast_1d(np.asarray(q, float))
+        out = np.empty(q.shape)
+        thresh_q = 1 - p_exceed
+        below, above = q <= thresh_q, q > thresh_q
+        body_norm = max(gamma_dist.cdf(u, ga, gloc, gscale), 1e-12)
+        if below.any():
+            target = np.clip(q[below] * body_norm / max(1 - p_exceed, 1e-12), 0, body_norm)
+            out[below] = gamma_dist.ppf(target, ga, gloc, gscale)
+        if above.any():
+            tail_q = np.clip((q[above] - thresh_q) / max(p_exceed, 1e-12), 0, 1 - 1e-12)
+            out[above] = u + genpareto.ppf(tail_q, c, loc=0, scale=scale)
+        return out
+
+    @classmethod
+    def rvs(cls, *params, size=1, random_state=None):
+        u, p_exceed, ga, gloc, gscale, c, scale = cls._unpack(params)
+        rng = (random_state if isinstance(random_state, np.random.Generator)
+               else np.random.default_rng(random_state))
+        is_tail = rng.random(size) < p_exceed
+        out = np.empty(size)
+        n_tail = int(is_tail.sum())
+        if n_tail:
+            out[is_tail] = u + genpareto.rvs(c, loc=0, scale=scale, size=n_tail,
+                                             random_state=rng)
+        n_body = size - n_tail
+        if n_body:
+            body_norm = max(gamma_dist.cdf(u, ga, gloc, gscale), 1e-12)
+            uu = rng.random(n_body) * body_norm
+            out[~is_tail] = gamma_dist.ppf(uu, ga, gloc, gscale)
+        return out
+
+
+CANDIDATE_DISTS = {"lognorm": lognorm, "weibull": weibull_min, "gamma": gamma_dist,
+                   "gpd_tail": SplicedGPD}
 
 
 # ----------------------------------------------------------------------------
@@ -107,8 +228,55 @@ def span_durations(spans, min_duration=1 / 60):
 # sojourn distributions
 # ----------------------------------------------------------------------------
 
+UPPER_QUANTILES = (0.80, 0.90, 0.95, 0.99)
+
+
+def anderson_darling_stat(x, dist, params):
+    """Anderson-Darling goodness-of-fit statistic.
+
+    Unlike KS (which takes the single worst vertical gap between the
+    empirical and fitted CDF, usually near the median where the data is
+    densest), AD weights every point by 1 / (F(x) * (1 - F(x))), which blows
+    up as F -> 0 or 1. A distribution with the right bulk and the wrong tail
+    scores fine on KS and badly on AD. That is the property we want, since
+    gap_p90 -- not the median gap -- is what the classifier is keying on.
+    """
+    x = np.sort(np.asarray(x, float))
+    n = len(x)
+    Fx = np.clip(dist.cdf(x, *params), 1e-12, 1 - 1e-12)
+    i = np.arange(1, n + 1)
+    s = np.sum((2 * i - 1) * (np.log(Fx) + np.log(1 - Fx[::-1])))
+    return float(-n - s / n)
+
+
+def upper_quantile_error(x, dist, params, qs=UPPER_QUANTILES):
+    """Mean relative error between empirical and fitted quantiles, restricted
+    to the upper tail (80/90/95/99th pct) -- a second, more literal reading of
+    'weight the upper quantiles' alongside the AD statistic. Reported for
+    every candidate regardless of which criterion selects the winner."""
+    emp_q = np.quantile(x, qs)
+    fit_q = dist.ppf(np.array(qs), *params)
+    return float(np.mean(np.abs(fit_q - emp_q) / np.maximum(emp_q, 1e-9)))
+
+
 def fit_positive(x, name_hint=""):
-    """Fit lognormal / Weibull / gamma to positive data, choose by AIC."""
+    """Fit lognormal / Weibull / gamma / gamma-body+GPD-tail to positive data.
+
+    Two selections are computed and both are kept on the returned dict:
+
+      best_aic  -- the old rule. AIC is an aggregate fit measure dominated by
+                   the bulk of the distribution (n=few hundred sojourns, and
+                   90% of them are below the p90 threshold), so it will
+                   happily pick a distribution whose tail is wrong as long as
+                   the middle is good.
+      best_tail -- the new rule: lowest Anderson-Darling statistic, which is
+                   tail-sensitive by construction (see anderson_darling_stat).
+
+    `best` (the one actually used for simulation) is best_tail. Both are
+    reported so a change in which distribution wins is auditable rather than
+    a silent internal decision -- this project's stated rule after the
+    dormancy-threshold incident (see README).
+    """
     x = np.asarray(x, float)
     x = x[np.isfinite(x) & (x > 0)]
     if len(x) < 15:
@@ -116,19 +284,37 @@ def fit_positive(x, name_hint=""):
     out = {}
     for name, dist in CANDIDATE_DISTS.items():
         try:
+            if name == "gpd_tail" and len(x) < 40:
+                # need enough data above the 90th-pct threshold (>=8
+                # exceedances) for the GPD fit to be anything but noise
+                continue
             par = dist.fit(x, floc=0)
-            ll = dist.logpdf(x, *par).sum()
+            ll = float(np.sum(dist.logpdf(x, *par)))
             if not np.isfinite(ll):
                 continue
-            out[name] = {"params": [float(p) for p in par],
-                         "aic": float(2 * len(par) - 2 * ll),
-                         "ks": float(kstest(x, dist.name, args=par).statistic)}
+            out[name] = {
+                "params": [float(p) for p in par],
+                "aic": float(2 * len(par) - 2 * ll),
+                "ks": float(kstest(x, lambda v, p=par: dist.cdf(v, *p)).statistic),
+                "ad": anderson_darling_stat(x, dist, par),
+                "q_err_upper": upper_quantile_error(x, dist, par),
+            }
         except Exception:
             continue
     if not out:
         return None
-    best = min(out, key=lambda k: out[k]["aic"])
-    return {"best": best, "fits": out, "n": int(len(x)), "what": name_hint}
+
+    best_aic = min(out, key=lambda k: out[k]["aic"])
+    best_tail = min(out, key=lambda k: out[k]["ad"])
+    return {
+        "best": best_tail,
+        "best_aic": best_aic,
+        "best_tail": best_tail,
+        "selection_changed": best_aic != best_tail,
+        "fits": out,
+        "n": int(len(x)),
+        "what": name_hint,
+    }
 
 
 def draw(fit, rng, size=1):
@@ -420,20 +606,38 @@ def main():
             "max_dormancy_d": round(float(m["dormancies"].max()) / 24, 1),
             "alpha": round(m["hawkes"]["alpha"], 3),
             "halflife_min": round(np.log(2) / m["hawkes"]["beta"] * 60, 1),
+            # selection used for simulation (tail-weighted: lowest AD stat)
             "span_dist": m["span_fit"]["best"] if m["span_fit"] else None,
             "dorm_dist": m["dormancy_fit"]["best"],
+            # old rule, kept for audit -- see fit_positive docstring
+            "span_dist_aic": m["span_fit"]["best_aic"] if m["span_fit"] else None,
+            "dorm_dist_aic": m["dormancy_fit"]["best_aic"],
+            "dorm_selection_changed": m["dormancy_fit"]["selection_changed"],
+            "span_selection_changed": (m["span_fit"]["selection_changed"]
+                                       if m["span_fit"] else None),
             "dorm_ks": round(m["dormancy_fit"]["fits"][m["dormancy_fit"]["best"]]["ks"], 3),
+            "dorm_ad": round(m["dormancy_fit"]["fits"][m["dormancy_fit"]["best"]]["ad"], 3),
+            "dorm_q_err_upper": round(
+                m["dormancy_fit"]["fits"][m["dormancy_fit"]["best"]]["q_err_upper"], 3),
             "ks_within_span": round(ks.statistic, 3) if ks else np.nan,
         })
         models[person] = m
+        flag = " *AIC/AD disagree*" if m["dormancy_fit"]["selection_changed"] else ""
         print(f"{person[:22]:<22} spans={len(m['spans']):<4} "
               f"active={rows[-1]['frac_time_active']:.1%} "
               f"alpha={rows[-1]['alpha']:.2f} "
               f"maxdorm={rows[-1]['max_dormancy_d']:.0f}d "
+              f"dorm_dist={rows[-1]['dorm_dist']}(aic:{rows[-1]['dorm_dist_aic']}){flag} "
               f"KS_span={rows[-1]['ks_within_span']}")
 
     res = pd.DataFrame(rows)
     res.to_csv(data / "model_v2.csv", index=False)
+
+    n_dorm_changed = int(res["dorm_selection_changed"].sum())
+    n_span_changed = int(res["span_selection_changed"].sum())
+    print(f"\nAIC vs tail-weighted (AD) selection: dormancy distribution changed "
+          f"for {n_dorm_changed}/{len(res)} people, span distribution for "
+          f"{n_span_changed}/{len(res)} people.")
 
     # ---- simulate and store for evaluate.py --------------------------------
     if args.simulate:

@@ -18,12 +18,23 @@ The second is not, and this repo documents exactly how it fails.
 | Excitation half-life | 3.6 – 22 min |
 | KS statistic, Poisson → Hawkes | 0.38–0.78 → 0.08–0.15 |
 | KS within active spans (best model) | 0.03 – 0.14 |
-| **Adversarial AUC, real vs simulated** | **0.933** |
+| **Adversarial AUC, real vs simulated** | **0.957** (was 0.933) |
 
-That last row is the one that matters. Despite excellent goodness-of-fit
-statistics, a gradient-boosted classifier separates simulated histories from
-real ones 93% of the time. The model is a good *description* and a poor
-*generator*, and the gap between those two things is the main result here.
+That last row is the one that matters. A gradient-boosted classifier
+separates simulated histories from real ones despite excellent goodness-of-fit
+statistics. The 0.933 → 0.957 change is *not* a regression from anything in
+this repo's model: it reproduces identically (0.960) under the old sojourn-fit
+rule on the same data, so it's attributable to the dataset growing from 7 to
+12 qualifying people since 0.933 was recorded, not to any code change. See
+`ROADMAP.md`, Resolved, "Priority 1 item 2" for the full comparison — the
+short version is that fitting sojourn tail distributions better (log-normal
+vs Weibull vs gamma vs a generalised-Pareto tail, selected by a tail-weighted
+statistic instead of AIC) does not move AUC, which rules out tail
+misspecification as the main defect and points at dependence between
+consecutive active/dormant spans instead.
+
+The model is a good *description* and a poor *generator*, and the gap
+between those two things is the main result here.
 
 ## Pipeline
 
@@ -115,14 +126,40 @@ That second failure is an argument by elimination: span termination is
 *exogenous*. It is not a decay of the excitation, it is a person leaving. Which
 means the correct model needs a latent state, not a cleverer threshold.
 
+**4. A better-fitting tail that didn't fix anything.**
+`gap_p90` was the single strongest adversarial-classifier feature, which
+pointed at the sojourn distributions' upper tail. `fit_positive()` was
+extended with a fourth candidate (gamma body + generalised-Pareto tail above
+the 90th percentile, `SplicedGPD` in `model.py`) and model selection was
+switched from aggregate AIC to an Anderson-Darling statistic, which weights
+the tail instead of the bulk. Measured on identical Hawkes fits so only the
+selection rule differs: AUC 0.960 → 0.957, `gap_p90` importance 0.0065 →
+0.0032. The tail fit is measurably better (`gap_p90` importance roughly
+halved) and it doesn't matter, because `n_active_days` — 4-8× larger than
+`gap_p90` in both conditions — never moves. Also notable: dormancy duration
+(the distribution that actually generates the long absences, as opposed to
+span duration) selected log-normal under both AIC and Anderson-Darling for
+every one of the 12 people, even with a real heavy-tailed alternative on
+offer. The defect isn't which distribution family gets fit — it's that
+sojourns are drawn independently at all. See `ROADMAP.md`, Resolved, item 2,
+for the full table.
+
 ## Roadmap
 
-**Next: two-state hidden semi-Markov model.** Latent active/dormant state
-inferred by EM (forward–backward for semi-Markov chains) rather than assigned by
-a cutoff, with explicit sojourn-duration distributions per state and the Hawkes
-process running only in the active state. This addresses all three defects at
-once: no arbitrary threshold, absences that are modelled rather than imposed,
-and validation over the whole timeline instead of a convenient subset.
+**Next: dependence between consecutive sojourns.** Spans and dormancies are
+currently drawn i.i.d.; real activity has regimes (a busy month is a run of
+long spans and short dormancies), and sampling independently destroys that
+structure. This was promoted to the top of the list after ruling out the
+simpler explanation — see "Negative results" item 4 above — since fitting the
+sojourn tail distributions better left the dominant detection feature,
+`n_active_days`, completely unmoved. Full detail in `ROADMAP.md`.
+
+**After that: two-state hidden semi-Markov model,** if the dependence fix
+doesn't close the gap on its own. Latent active/dormant state inferred by EM
+(forward–backward for semi-Markov chains) rather than assigned by a cutoff,
+with explicit sojourn-duration distributions per state and the Hawkes process
+running only in the active state. This is the larger rewrite and `ROADMAP.md`
+says to try the cheaper fix first.
 
 Also worth doing:
 - Fit the excitation kernel non-parametrically (it is assumed exponential here;

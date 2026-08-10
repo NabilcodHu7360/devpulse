@@ -1,12 +1,17 @@
 # Roadmap
 
 Status: the descriptive model works and the generative model does not. The
-adversarial evaluation (AUC 0.933) is the open problem, and permutation
-importance says exactly where to spend effort.
+adversarial evaluation (AUC 0.933 originally, 0.957 on the current, larger
+dataset — see README) is the open problem, and permutation importance says
+exactly where to spend effort. Priority 1 item 2 (sojourn tail distribution)
+is now resolved: it does not move AUC. Item 1 (dependence between consecutive
+sojourns) is next, promoted by that result — see Resolved below.
 
 ## What the evidence says
 
-Features ranked by drop in classifier AUC when shuffled:
+Features ranked by drop in classifier AUC when shuffled (original run, 7
+people, log-normal-only sojourns — kept as-is for historical context; current
+per-feature numbers are in the item-2 writeup under Resolved):
 
 | Feature | Importance | Interpretation |
 |---|---|---|
@@ -32,11 +37,10 @@ and draws them i.i.d. Three defects, in order of likely impact:
    destroys that, which is the obvious candidate for the `n_active_days`
    failure. Fix: a Markov chain over sojourn *lengths*, or condition each draw
    on the previous one via a copula or a simple AR structure on log-duration.
-2. **Log-normal may be the wrong tail.** `gap_p90` being the top feature says
-   the upper quantiles are off. Test log-normal against Weibull, gamma, and a
-   Pareto tail above a threshold; compare on the upper quantiles specifically,
-   not on aggregate AIC — AIC is dominated by the bulk and will happily pick a
-   distribution with the wrong tail.
+   **This is now the top priority — see Resolved below, item 2 ruled out the
+   simpler tail-misspecification explanation and points squarely here.**
+2. ~~**Log-normal may be the wrong tail.**~~ **Resolved, did not help — see
+   below.**
 3. **No non-stationarity.** Contributors ramp up, plateau, and fade. A person's
    dormancy distribution in year one differs from year five. Fit sojourn
    parameters as a smooth function of time-since-first-commit and check whether
@@ -97,3 +101,43 @@ simulation code exists to test the model, and stays pointed at that.
 - ~~Validation only within active spans~~ — reported KS of 0.027 on data with
   the hard cases deleted. Global two-sample KS and adversarial AUC are now the
   headline metrics.
+- ~~Priority 1 item 2: sojourn tail distribution~~ — **tail misspecification
+  was not the problem.** `fit_positive()` (`model.py`) now fits four candidate
+  distributions per sojourn (lognormal, Weibull, gamma, and a new
+  gamma-body/generalised-Pareto-tail splice, `SplicedGPD`) and selects among
+  them by an Anderson-Darling statistic (tail-sensitive, unlike KS) instead of
+  aggregate AIC; both selections are kept on the fit object
+  (`best_aic`/`best_tail`) and written to `model_v2.csv` per person so the
+  change is auditable, not silent.
+
+  Effect, measured on identical Hawkes fits so the comparison isolates the
+  selection rule (dataset: the current 12 qualifying people, not the 7 the
+  0.933 headline was recorded on):
+
+  | Sojourn selection | Adversarial AUC | `gap_p90` importance | `n_active_days` importance |
+  |---|---|---|---|
+  | AIC (old rule, 4 candidates) | 0.960 | 0.0065 (3rd) | 0.0244 (1st) |
+  | Anderson-Darling (new rule) | 0.957 | 0.0032 (4th) | 0.0238 (1st) |
+
+  AD selection roughly halves `gap_p90`'s importance — the tail fit is
+  measurably better where it was supposed to be better — but AUC does not
+  move (Δ = -0.003, inside the noise of a 5-replicate simulation and 5-fold
+  CV) because `n_active_days` is 4-8x larger than `gap_p90` in both
+  conditions and is completely untouched by which sojourn distribution wins.
+  Also worth noting: dormancy duration selects log-normal under **both**
+  criteria for all 12 people — the tail-weighted criterion had a real
+  candidate (`gpd_tail`) available and still didn't take it for the
+  distribution that actually generates the long absences. Only span duration
+  selection moved (11/12 people, mostly to gamma or the GPD splice), and span
+  duration is the smaller contributor to `gap_p90`.
+
+  Per the decision this item's brief laid out: AUC barely moving rules out
+  the simpler explanation and promotes **Priority 1 item 1** (no dependence
+  between consecutive sojourns) to the top of the list. `n_active_days` — the
+  feature this repo's own regime-structure argument predicted would be hit —
+  is exactly the one that hasn't budged.
+
+  Caveat: the 0.933 → ~0.96 shift is not evidence of a regression introduced
+  here. It shows up identically under the old AIC rule on the same data, so
+  it's attributable to the dataset growing from 7 to 12 people (more repos
+  configured since that number was recorded), not to this change.
