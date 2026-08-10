@@ -147,12 +147,28 @@ semi-Markov chain needs smoothing distributions with no closed form here.
 
   Net position after all five: `gap_p90` is not a simulator-truncation
   bug, not a missing latent state, not a kernel-shape misspecification,
-  and not (solely) a within-span data-quality issue. What's left
-  untested: whether it's a property of the ADVERSARIAL FEATURE ITSELF
-  (i.e. `gap_p90` may be sensitive to something structural about
-  real-vs-simulated calendar-time alignment that none of these five fixes
-  touch) rather than any specific mechanism tried so far — flagged for a
-  different kind of investigation next time, not another point fix.
+  and not (solely) a within-span data-quality issue.
+  6. **The sixth attempt — is `gap_p90` sensitive to something structural
+     about the measurement itself, not the generative model? Tested, and
+     this one is positive.** Full account in Resolved below. Short
+     version: `gap_p90` is computed inside non-overlapping 30-day windows,
+     so any single gap longer than 30 days is structurally invisible to
+     it — both its endpoints land in different windows, and everything in
+     between is empty and gets filtered out. The fitted dormancy
+     distribution (the GPD tail spliced in specifically to fit `gap_p90`
+     better, see `SplicedGPD`) puts more of its mass past that 30-day
+     line than real dormancies do: simulated dormancy time beyond 30 days
+     is 53% of total dormancy time, vs. 36% for real. Aggregate dormancy
+     *frequency* and *total time* both match real closely (see below), so
+     none of the previous fit-quality metrics (AD statistic, mean-match,
+     `ks_within_span`) caught this — they don't know the window is 30
+     days long. This is a real, previously untested mechanism, not a
+     restatement of the first five. It does not yet explain per-person
+     `gap_p90` importance ranking (Spearman rho = -0.303, p = 0.15,
+     wrong-signed if anything) — so it's the right mechanism at the
+     aggregate level but not proven as *the* per-person driver. Not yet
+     fixed; see Resolved for the concrete fix candidate and why it wasn't
+     applied without a check-in first.
 
 ## Priority 3 — dataset
 
@@ -813,3 +829,106 @@ simulation code exists to test the model, and stays pointed at that.
   missing latent state, kernel misspecification) are now ruled out with
   direct tests, not just untried guesses, and a real unrelated bug got
   fixed along the way.
+
+- **`gap_p90` as a windowing artifact: tested, and this is the first
+  positive lead in six attempts.** Prompted by "is `gap_p90` a property
+  of the adversarial feature itself" from the item above. `gap_p90` is
+  read literally: it's computed by `evaluate.py`'s `window_features()`
+  inside non-overlapping 30-day (720h) windows, entirely independent of
+  `offset_h` — so the original framing ("calendar-time alignment,"
+  meaning hour-of-day/day-of-week) was wrong on inspection and ruled out
+  immediately without needing to run anything: `gap_p90` doesn't touch
+  `offset_h` at all, only raw consecutive-commit gaps. Reframed and
+  tested three more literal readings of "structural," each a candidate
+  mechanism by which the MEASUREMENT (not the generative model) could
+  differ between real and simulated, in order:
+
+  1. **Seasonal/holiday clustering of real dormancies**, invisible to the
+     model's weekly-only `weekly_profile` (period 168h, no annual term).
+     Tested directly: month-of-year distribution of 16,796 real dormancy
+     starts (all of them) and 2,928 real dormancies over 7 days
+     (specifically) against a uniform null, chi-square. All 24 people
+     pooled. Result: chi2=15.93, p=0.144 (all dormancies); chi2=5.21,
+     p=0.920 (>7-day dormancies). No seasonal clustering at all —
+     falsified immediately, real dormancies land uniformly across the
+     calendar year.
+  2. **`simulate_drawn()`'s over-generate-then-truncate-to-`n_target`
+     step silently shortening the simulated timeline** (it keeps only
+     the FIRST `n_target` chronological events, so if the raw simulator
+     over-generates, the simulated history could cover only an early
+     prefix of the real person's actual tenure, missing whatever
+     happens later in their real career). Tested directly on
+     `data/hsmm_simulations.pkl`: compared simulated max timestamp to
+     real max timestamp per person. Result: median ratio 0.990, mean
+     0.975 — 23 of 24 people's simulated timelines cover 96-100% of the
+     real span; only Ben Darnell is a partial outlier (0.684). Not the
+     mechanism — truncation isn't meaningfully shortening simulated
+     careers.
+  3. **The `len(w) < 5` per-window commit-count filter disproportionately
+     dropping big-gap windows from the simulated side**, which would
+     silently remove exactly the high-`gap_p90` candidate windows before
+     they're ever scored. Tested directly: of windows containing a gap
+     over 7 days, 15.1% of REAL such windows get filtered out (too few
+     commits) vs. only 4.6% of SIMULATED ones — the opposite direction
+     from the hypothesis. Falsified.
+  4. **A genuine granularity mismatch between the fitted dormancy tail
+     and the 30-day window length used to compute `gap_p90`.** This one
+     held up. Any single gap longer than 30 days is structurally
+     invisible to a 30-day-windowed percentile: its two endpoints fall
+     in different windows, and every window in between is empty and gets
+     dropped by the `len(w) < 5` filter, so the gap never appears as a
+     `np.diff()` value anywhere. Checked whether the simulator's fitted
+     dormancy distribution (`SplicedGPD`, chosen specifically to fit the
+     tail well — see Priority 1's sojourn-tail item) puts disproportionate
+     mass past that 30-day line relative to real:
+
+     | | dormancies > 30 days (count) | dormancy TIME held in >30-day episodes |
+     |---|---|---|
+     | Real | 2.7% | 36% |
+     | Simulated | 7.3% | 53% |
+
+     Aggregate dormancy *frequency* (16,796 real vs. 11,442 simulated,
+     average, both counting all >24h gaps) and *count of big (>7d)
+     episodes specifically* (2,928 real vs. 2,910 simulated — a 0.994
+     ratio, essentially exact) both match well. What doesn't match is the
+     shape past 30 days: simulated dormancies are shorter and MORE
+     numerous overall than 1:1 with real ones would suggest, but the ones
+     that are long tend to run noticeably longer than real long
+     dormancies do, pushing more of the simulator's total quiet time past
+     the window's visibility horizon. Consistent with the raw windowed
+     numbers: pooling all real vs. simulated windows, median `gap_p90`
+     (converted back to hours) is 54h real vs. 28h simulated — roughly
+     2x — and restricting to windows that DO contain at least one gap
+     over 24h (so the comparison isn't just "does a dormancy appear at
+     all"), the gap persists: 55.7h real vs. 30.1h simulated median.
+     Windows containing 2+ gaps over 7 days are also more common in real
+     data than simulated (5.8% vs. 2.7% of windows) — real dormancies
+     cluster together somewhat more than the per-type AR(1) chain
+     (Priority 1 item 1) currently reproduces, though this piece is a
+     smaller contributor than the >30-day tail-mass mismatch.
+
+     **Caveat, reported rather than glossed over:** this explains the
+     AGGREGATE `gap_p90` gap well, but does not yet explain per-person
+     variation in adversarial detectability. Spearman correlation between
+     a person's simulated fraction-of-dormancy-time-beyond-30-days and
+     their adversarial AUC: rho=-0.303, p=0.150 across 24 people — not
+     significant, and the wrong sign if this were the dominant per-person
+     driver (more invisible-to-`gap_p90` simulated mass should make a
+     person's simulated windows look SMALLER on `gap_p90` than their real
+     ones, which should increase separability, not decrease it). So this
+     is the right mechanism for the pooled/aggregate discrepancy, likely
+     one contributor among several rather than sole cause of any given
+     person's detectability, and NOT validated as a fix that would move
+     the AUC number if implemented — that would need to be tested before
+     being adopted, same as every other item in this list.
+
+  **Not yet fixed.** The natural next step — reshape or re-threshold the
+  dormancy tail fit so less of its mass lands past 30 days — was not
+  implemented without checking in first, consistent with this project's
+  rule of testing before building: the per-person correlation above is
+  weak/wrong-signed enough that a fix aimed at this mechanism might move
+  `gap_p90` at the aggregate level while doing nothing (or the wrong
+  thing) at the person level, which is what the adversarial AUC is
+  actually scored on. Six attempts at `gap_p90` now: the first positive
+  lead, but "the shape of the mechanism" and "a fix that provably helps
+  the actual scored metric" are not the same thing yet.
