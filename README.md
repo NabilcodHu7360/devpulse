@@ -678,12 +678,50 @@ either of the other two numbers this repo tracks per person — that's the
 complete, final-coverage answer, not the 4-person or 12-person read.
 Full account in `ROADMAP.md` Resolved, Priority 4.
 
+**Also done: uncertainty on `hsmm.py`'s OWN alpha — the number this
+repo's headline claims actually rest on, not `model.py`'s stand-in —
+closing the last open item in Priority 4.** A full-EM bootstrap (rerun
+Viterbi EM from scratch per replicate) was ruled out earlier on cost
+grounds. Found a cheaper path already built into `hsmm.py`: its own EM
+uses a single warm-started Nelder-Mead refit (`fit_hawkes_warmstart`,
+not `model.py`'s 6-restart grid) for every M-step after the first, for
+exactly the same reason — the full grid search isn't affordable every EM
+iteration either. Reused that production function directly: run
+`fit_hsmm()` once per person to get the actual converged segmentation
+(the expensive part, ~41-58s, but only once), then block-bootstrap the
+spans and refit ONLY the Hawkes step with `fit_hawkes_warmstart` — ~2.2s
+per replicate, cheap enough for 40 replicates in one pass.
+
+Ran this for the same 4 people as the `model.py` bootstrap, for a direct
+comparison:
+
+| person | `model.py` alpha (CI width) | `hsmm.py` alpha (CI width) |
+|---|---|---|
+| Mariusz Felisiak | 0.405 (0.099) | 0.329 (0.084) |
+| Sebastian Berg | 0.667 (0.071) | 0.549 (0.065) |
+| Ben Darnell | 0.554 (0.063) | 0.622 (0.060) |
+| Wes McKinney | 0.786 (0.028) | 0.772 (0.052) |
+
+Point estimates differ meaningfully for 3 of 4 people — expected, not a
+problem: `hsmm.py`'s whole point is a different, data-driven
+segmentation instead of a fixed 24h cut, so a different alpha is exactly
+what "the HSMM changed the model" should look like. CI widths are
+comparable in magnitude to the `model.py` bootstrap either way, so this
+cheaper method isn't producing implausible intervals.
+
+**Stated limitation:** this quantifies uncertainty in the Hawkes fit
+GIVEN the converged segmentation — not uncertainty in the segmentation
+itself, which the warm-start sensitivity check earlier showed CAN depend
+on where EM starts. A full-EM bootstrap would capture that; this
+doesn't. What it does answer: given the segmentation this repo's numbers
+actually rest on, how much would alpha move under resampling — real and
+useful, but partial, as billed. Only 4 of 24 people covered so far. Full
+account in `ROADMAP.md` Resolved, Priority 4.
+
 Also worth doing:
-- Some uncertainty measure for `hsmm.py`'s own alpha specifically, the
-  one number both checks above still don't cover — the number this
-  repo's headline claims and the adversarial evaluation actually rest
-  on, versus `model.py`'s simpler fixed-threshold stand-in used here.
-  This is now the only open item left in Priority 4.
+- Extending the `hsmm.py` bootstrap above from 4 to more of the cohort —
+  now cheap per replicate, but each person's one-time segmentation cost
+  still scales with size like every other HSMM fit in this repo.
 - Model commit size jointly with timing — larger diffs plausibly follow longer
   gaps, and the current model ignores marks entirely.
 - The 3 largest people in the expanded cohort (Ask Solem, Will McGugan,

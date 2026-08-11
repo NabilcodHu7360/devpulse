@@ -234,9 +234,18 @@ got bigger, not a clean rerun of the old pipeline on more data:**
   Hawkes fit specifically, NOT `hsmm.py`'s final converged parameters —
   the full HSMM (Viterbi EM per replicate) was judged too expensive to
   bootstrap given the per-fit costs measured in the warm-start sensitivity
-  check above. Still not done: any uncertainty measure for the HSMM's own
-  alpha (the one actually used for simulation and the adversarial
-  evaluation) — the one item in this whole priority that's still open.
+  check above. ~~Still not done: any uncertainty measure for the HSMM's
+  own alpha.~~ **Also now done, 4 people, with a stated approximation —
+  see Resolved.** Runs `fit_hsmm()` once per person (the expensive part,
+  unavoidable) to get the actual converged segmentation, then
+  bootstraps only the Hawkes refit on resampled versions of that fixed
+  segmentation using `hsmm.py`'s own warm-start M-step function — cheap
+  (~2s/replicate) because it's the same lightweight refit the production
+  EM already uses for iterations after the first. This closes Priority
+  4's last open item, with one honest caveat: it quantifies uncertainty
+  in the Hawkes fit GIVEN the converged segmentation, not uncertainty in
+  the segmentation itself, which a full EM re-run would capture and this
+  doesn't.
 - ~~Sensitivity of every reported number to the 24h threshold. `model.py` has a
   `--sensitivity` flag; the results are not yet in the README.~~ **Stale as
   originally written, reframed and done — see Resolved.** `model.py`'s fixed
@@ -1276,3 +1285,83 @@ simulation code exists to test the model, and stays pointed at that.
   get either check onto `hsmm.py`'s own fit rather than `model.py`'s
   simpler stand-in, since that's the number this repo's headline claims
   and the adversarial evaluation actually rest on.
+
+- **Priority 4, the last open item: uncertainty on `hsmm.py`'s OWN
+  alpha, not `model.py`'s stand-in — done for 4 people, with a stated
+  approximation that makes it affordable.** A full-EM bootstrap (rerun
+  Viterbi EM from scratch on every resampled replicate) was ruled out
+  earlier in this priority on cost grounds: the warm-start sensitivity
+  check showed a single production EM fit runs to a minute or more for
+  people of meaningful size. Needed a cheaper strategy that still
+  targets the actual number in question, not another proxy.
+
+  Read `hsmm.py`'s own EM driver again for this specifically and found
+  the cheap path was already built into it: `fit_hawkes_warmstart()` is
+  the exact function `fit_hsmm()` uses for every M-step after the first
+  — a single Nelder-Mead run warm-started from the previous iteration's
+  optimum, not `model.py`'s 6-restart grid search, because (per that
+  function's own docstring) the full grid search isn't affordable every
+  EM iteration either. That's precisely the cheap-refit tool this check
+  needed, already validated by virtue of being the production code's own
+  M-step, not a new approximation invented for this test.
+
+  Strategy: run `fit_hsmm()` ONCE per person at full production settings
+  (`D_hours_init=24`, `n_iters=5`, `penalty_scale=1.0`) to get the actual
+  converged span segmentation — the expensive step, but it only has to
+  happen once per person, not once per bootstrap replicate. Then, holding
+  that final segmentation FIXED, block-bootstrap the spans (resample with
+  replacement) and refit ONLY the Hawkes step via `fit_hawkes_warmstart`,
+  warm-started from the point estimate each time. Measured cost on the
+  smallest person: the one-time `fit_hsmm()` point estimate took 41-58s
+  (comparable to a single EM fit reported elsewhere in this repo); each
+  bootstrap replicate after that took ~2.2s — cheap enough for 40
+  replicates in a single pass.
+
+  Ran this for the same 4 people as the `model.py` bootstrap, for a
+  direct comparison:
+
+  | person | `model.py` alpha (CI width) | `hsmm.py` alpha (CI width) |
+  |---|---|---|
+  | Mariusz Felisiak | 0.405 (0.099) | 0.329 (0.084) |
+  | Sebastian Berg | 0.667 (0.071) | 0.549 (0.065) |
+  | Ben Darnell | 0.554 (0.063) | 0.622 (0.060) |
+  | Wes McKinney | 0.786 (0.028) | 0.772 (0.052) |
+
+  Two things worth noting. First, the point estimates themselves differ
+  meaningfully between the two models for 3 of the 4 people (Mariusz
+  Felisiak 0.405→0.329, Sebastian Berg 0.667→0.549, Ben Darnell
+  0.554→0.622 — the only one that moved up) — expected and reassuring
+  rather than a problem: `hsmm.py`'s whole point is a different,
+  data-driven segmentation instead of a fixed 24h cut, so a different
+  alpha is exactly what "the HSMM changed the model" should look like,
+  not noise. Second, CI widths are comparable in magnitude across both
+  models for these people (roughly 0.05-0.10 either way), so the
+  cheaper HSMM bootstrap isn't producing implausibly tight or wide
+  intervals relative to the already-validated `model.py` one.
+
+  **Stated limitation, not glossed over:** this quantifies uncertainty in
+  the Hawkes fit GIVEN the converged segmentation `fit_hsmm()` landed on
+  — it does NOT capture uncertainty in the segmentation itself (i.e. "if
+  EM had been re-run on resampled data from scratch, would it find a
+  similar span/dormancy split, or a different one?"). That second
+  question is what a full-EM bootstrap would answer and this doesn't; the
+  warm-start sensitivity check earlier in this priority already showed
+  segmentation outcomes CAN depend meaningfully on where EM starts, so
+  this is a real, not merely theoretical, gap between what's measured
+  here and the full picture. What this check does answer: given the
+  segmentation this repo's headline numbers actually rest on, how much
+  would the fitted alpha move under resampling — a real, useful, but
+  partial answer, exactly as billed going in.
+
+  **Only 4 of 24 people covered** — scoped to match the `model.py`
+  bootstrap's original 4-person start rather than immediately committing
+  to full-cohort coverage a second time; extending this one to the rest
+  of the cohort (now cheap per-replicate, but each person's one-time
+  `fit_hsmm()` point-estimate cost still scales with size, same as every
+  other HSMM fit in this repo) is the natural next step if this remains
+  worth pursuing further.
+
+  **This closes the last item flagged open in Priority 4.** Every
+  originally-listed methodology in this priority now has at least a
+  first, honestly-caveated answer for the actual production model, not
+  just its simpler stand-in.
