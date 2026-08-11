@@ -206,24 +206,28 @@ got bigger, not a clean rerun of the old pipeline on more data:**
 ## Priority 4 — model comparison, properly
 
 - ~~Cross-validated likelihood on held-out time ranges, not just in-sample
-  AIC.~~ **Done — see Resolved.** Held out the last 20% of each of the same
-  4 people's events, refit on the first 80% only, scored held-out
-  likelihood with no further fitting. No overfitting in any of the 4
-  people tested — held-out per-event likelihood matched or beat in-sample,
-  which is itself informative (see Resolved for why that's not automatic
-  and what it does and doesn't rule out).
+  AIC.~~ **Done, coverage extended to 12 of 24 people — see Resolved.**
+  Held out the last 20% of each person's events (by event count, see
+  below), refit on the first 80% only, scored held-out likelihood with
+  no further fitting. The initial 4-person result ("no overfitting
+  anywhere") does NOT hold up at 12 people — 8 of 12 show held-out
+  matching or beating in-sample, but 2 (Michael Waskom, Elliott Sales de
+  Andrade) show a real, non-trivial overfitting gap. Corrected finding:
+  overfitting is present but not universal, roughly a 1-in-6 phenomenon
+  in what's been tested so far, not the "no sign of it" conclusion the
+  smaller sample suggested.
 - ~~Parameter uncertainty: profile likelihood or a bootstrap over spans. Every
   α in this repo is a point estimate with no interval, which is a real gap.~~
-  **Partially done — see Resolved.** Block-bootstrapped `model.py`'s Hawkes
-  `alpha`/`beta`/`mu` over spans for 4 of the 24 people (small/medium size
-  range, chosen for compute cost). CIs are real and usable — e.g. Wes
-  McKinney's alpha is tightly identified (95% CI width 0.028) while Mariusz
-  Felisiak's (the smallest tested person) is much less certain (width
-  0.099). This bootstraps `model.py`'s simpler fixed-24h-threshold Hawkes
+  **Partially done, coverage extended to 12 of 24 people — see Resolved.**
+  Block-bootstrapped `model.py`'s Hawkes `alpha`/`beta`/`mu` over spans.
+  CIs are real and usable and vary a lot in width across people — e.g. Wes
+  McKinney's alpha is tightly identified (95% CI width 0.028) while
+  Charles Harris's is much less certain (width 0.172). This bootstraps
+  `model.py`'s simpler fixed-24h-threshold Hawkes
   fit specifically, NOT `hsmm.py`'s final converged parameters — the full
   HSMM (Viterbi EM per replicate) was judged too expensive to bootstrap
   given the per-fit costs measured in the warm-start sensitivity check
-  above. Still not done: the other 20 people, and any uncertainty measure
+  above. Still not done: the other 12 people, and any uncertainty measure
   for the HSMM's own alpha (the one actually used for simulation).
 - ~~Sensitivity of every reported number to the 24h threshold. `model.py` has a
   `--sensitivity` flag; the results are not yet in the README.~~ **Stale as
@@ -1120,90 +1124,111 @@ simulation code exists to test the model, and stays pointed at that.
   "independent resampling unit" means here, noted rather than hidden. 40
   replicates per person (77 for Sebastian Berg, an accounting quirk in
   the checkpoint-resume script that over-ran the target — harmless, just
-  more replicates than planned), for 4 people spanning this cohort's
-  smaller half by event count (chosen for compute cost, not
-  representativeness of the full 24):
+  more replicates than planned).
+
+  **Coverage extended from 4 to 12 people** (added Michael Waskom, Oscar
+  Benjamin, Jeff Reback, Charles Harris, Elliott Sales de Andrade, Aaron
+  Meurer, Paul Kehrer, Adrian Holovaty), still this cohort's smaller half
+  by event count (chosen for compute cost, not representativeness of the
+  full 24):
 
   | person | n events | alpha point | alpha 95% CI | CI width |
   |---|---|---|---|---|
   | Mariusz Felisiak | 1,970 | 0.405 | [0.352, 0.451] | 0.099 |
   | Sebastian Berg | 2,071 | 0.667 | [0.625, 0.696] | 0.071 |
+  | Michael Waskom | 2,264 | 0.679 | [0.644, 0.714] | 0.070 |
+  | Oscar Benjamin | 2,405 | 0.470 | [0.429, 0.509] | 0.080 |
   | Ben Darnell | 2,560 | 0.554 | [0.513, 0.576] | 0.063 |
+  | Jeff Reback | 2,746 | 0.116 | [0.092, 0.141] | 0.049 |
   | Wes McKinney | 3,019 | 0.786 | [0.769, 0.797] | 0.028 |
+  | Charles Harris | 3,041 | 0.237 | [0.127, 0.299] | 0.172 |
+  | Elliott Sales de Andrade | 3,094 | 0.412 | [0.389, 0.440] | 0.051 |
+  | Aaron Meurer | 3,434 | 0.634 | [0.593, 0.676] | 0.083 |
+  | Paul Kehrer | 3,498 | 0.556 | [0.505, 0.585] | 0.080 |
+  | Adrian Holovaty | 3,533 | 0.667 | [0.643, 0.687] | 0.045 |
 
-  Bootstrap mean tracks the point estimate closely for all 4 people and
-  all 3 parameters (alpha, beta, mu) — no sign of bootstrap bias. CI
-  width shrinks with more data as expected in direction, but not
-  proportionally: Wes McKinney's CI is ~3.5x tighter than Mariusz
-  Felisiak's despite only ~1.5x more events, meaning event count alone
-  doesn't predict how well-identified a given person's alpha is — some
-  people's data pins down the Hawkes parameters much more sharply than
-  others, for reasons not investigated further here (candidates: number
-  of spans specifically rather than raw events, or how much self-
-  excitation structure is actually present to estimate against).
+  Bootstrap mean tracks the point estimate closely for all 12 people and
+  all 3 parameters (alpha, beta, mu) — no sign of bootstrap bias anywhere
+  in the expanded set either. CI width still doesn't track event count:
+  Wes McKinney (3,019 events) has the tightest CI (0.028) in the set,
+  while Charles Harris (3,041 events — almost identical count) has the
+  WIDEST (0.172), a 6x difference on essentially the same amount of data.
+  This is now confirmed across 12 people, not just an artifact of the
+  first 4: how sharply a person's alpha is identified depends on
+  something other than raw event count — candidates not investigated
+  further here include number of spans specifically, or how much genuine
+  self-excitation structure is actually present in that person's data to
+  estimate against.
 
-  **Not done: the other 20 people, and any interval for `hsmm.py`'s own
+  **Not done: the other 12 people, and any interval for `hsmm.py`'s own
   alpha** (the number this repo's headline claims and the adversarial
-  evaluation actually rest on). Scoped to 4 people and the simpler model
-  specifically for compute-cost reasons, checked in on that scope before
-  starting (see the exchange that led to this item), not discovered
-  partway through and quietly narrowed.
+  evaluation actually rest on). Scoped to the smaller half of the cohort
+  and the simpler model specifically for compute-cost reasons, checked in
+  on that scope before starting (see the exchange that led to this item),
+  not discovered partway through and quietly narrowed.
 
-- **Priority 4, cross-validated held-out likelihood: no overfitting found
-  in any of the 4 people tested — closing out the last open item in
-  Priority 4.** Every fit-quality number in this repo up to now has been
-  in-sample (AIC, AD statistic, KS, the bootstrap above) — none of them
-  can distinguish "this model explains the data" from "this model
-  memorised the data." A proper check needs data the fit never saw.
+- **Priority 4, cross-validated held-out likelihood: closes the last
+  open item in Priority 4, and coverage extended from 4 to 12 people
+  overturned the first-pass conclusion.** Every fit-quality number in
+  this repo up to now has been in-sample (AIC, AD statistic, KS, the
+  bootstrap above) — none of them can distinguish "this model explains
+  the data" from "this model memorised the data." A proper check needs
+  data the fit never saw.
 
-  Split each of the same 4 bootstrapped people's events 80/20, refit
-  Hawkes (`mu`/`alpha`/`beta`) AND `weekly_profile` on the first 80% only
-  (profile also refit on train-only data specifically to avoid leaking
-  test-period circadian/weekly information into the model), then scored
-  negative log-likelihood on the held-out 20% using the train-fitted
-  parameters with no further optimisation. First attempt split
-  chronologically by calendar time (last 20% of each person's time span)
-  and hit a real, informative snag: Wes McKinney's held-out period
-  contained 1 event out of 3019 total, because his real activity is
-  heavily front-loaded — almost nothing in the final 20% of his observed
-  calendar span. Not a bug, a genuine data property, and one that echoes
-  the Priority 1 item 3 non-stationarity idea (downgraded there for lack
-  of `n_active_days` evidence — this is a second, independent data point
-  suggesting some people's activity really does shift over their
-  observed tenure, worth reopening if this comes up again). Switched to
-  an 80th-percentile-by-EVENT-COUNT split instead, which guarantees a
-  non-degenerate test set regardless of how a person's activity is
-  distributed over time, and re-ran all 4 people under the corrected
-  methodology.
+  Split each person's events 80/20 by event count (not calendar time —
+  a first attempt split by time and gave Wes McKinney a held-out set of
+  1 event out of 3019, because his activity is heavily front-loaded; see
+  the earlier revision of this entry for that detail, echoes Priority 1
+  item 3's non-stationarity idea), refit Hawkes (`mu`/`alpha`/`beta`) AND
+  `weekly_profile` on the first 80% only (profile refit on train-only
+  data specifically, so no test-period circadian/weekly information
+  leaks in), then scored negative log-likelihood on the held-out 20%
+  using the train-fitted parameters with no further optimisation.
 
-  | person | train nats/event | held-out nats/event | gap (held-out − train) |
-  |---|---|---|---|
-  | Mariusz Felisiak | 2.160 | 2.004 | −0.156 |
-  | Sebastian Berg | 2.433 | 2.354 | −0.079 |
-  | Ben Darnell | 1.522 | 1.414 | −0.108 |
-  | Wes McKinney | 1.915 | 1.917 | +0.002 |
+  **Coverage extended from 4 to 12 people** (same 8 added as the
+  bootstrap above):
 
-  Lower nats/event means better (more predictable) fit. In all 4 people,
-  held-out performance matched or *beat* in-sample — the opposite of the
-  classic overfitting signature, where held-out should be visibly worse.
-  Not claiming the model generalises unusually well from this alone: with
-  only 4 people and no formal significance test run (n=4 is too small for
-  one to mean much), a gap this size in either direction is plausibly just
-  which 20% of each person's career happened to land in the test set —
-  e.g. a later, more settled contribution rhythm could genuinely be more
-  predictable than an earlier, more erratic one, which would produce
-  exactly this pattern without implying anything about generalisation in
-  general. What this test DOES rule out, on these 4 people at least: no
-  sign of the model fitting noise it can't reproduce out-of-sample, which
-  was the concrete risk this item was meant to check for.
+  | person | n events | train nats/event | held-out nats/event | gap (held-out − train) |
+  |---|---|---|---|---|
+  | Mariusz Felisiak | 1,970 | 2.160 | 2.004 | −0.156 |
+  | Sebastian Berg | 2,071 | 2.433 | 2.354 | −0.079 |
+  | Michael Waskom | 2,264 | 1.717 | 2.076 | **+0.359** |
+  | Oscar Benjamin | 2,405 | 1.490 | 1.382 | −0.108 |
+  | Ben Darnell | 2,560 | 1.522 | 1.414 | −0.108 |
+  | Jeff Reback | 2,746 | 2.352 | 2.229 | −0.122 |
+  | Wes McKinney | 3,019 | 1.915 | 1.917 | +0.002 |
+  | Charles Harris | 3,041 | 1.767 | 1.800 | +0.033 |
+  | Elliott Sales de Andrade | 3,094 | 2.016 | 2.418 | **+0.402** |
+  | Aaron Meurer | 3,434 | 1.500 | 1.145 | −0.355 |
+  | Paul Kehrer | 3,498 | 2.152 | 1.928 | −0.224 |
+  | Adrian Holovaty | 3,533 | 0.932 | 0.296 | −0.636 |
 
-  Same scope caveats as the bootstrap above (4 of 24 people, `model.py`'s
+  Lower nats/event means better (more predictable) fit. **The initial
+  4-person finding ("no overfitting anywhere") does not hold up at 12
+  people, and the corrected picture is more useful than the clean one:**
+  8 of 12 people show held-out matching or beating in-sample (as before),
+  but 2 — Michael Waskom (+0.359) and Elliott Sales de Andrade (+0.402)
+  — show a real, non-trivial overfitting gap, comparable in magnitude to
+  the biggest "generalises fine" cases in the other direction (Adrian
+  Holovaty's −0.636, Aaron Meurer's −0.355). The other 2 (Wes McKinney,
+  Charles Harris) are within noise of zero either way. Honest reframing:
+  overfitting is present in this model but not universal — roughly a
+  1-in-6 rate in the 12 people tested, not something every person's fit
+  should be assumed clear of, and not something to assume is absent
+  just because the first 4 people happened to look clean. No pattern
+  found yet linking WHICH people overfit to any other measured
+  quantity (event count, alpha, CI width from the bootstrap above) —
+  worth a follow-up if this matters for a specific downstream claim.
+
+  Same scope caveats as the bootstrap above (12 of 24 people, `model.py`'s
   simpler fixed-threshold fit rather than `hsmm.py`'s final one, 1-restart
   optimizer approximation) — not repeated in full here, see the bootstrap
   entry immediately above.
 
   **This closes Priority 4's third and final originally-listed item.**
   What's left in Priority 4 is coverage, not new methodology: extend
-  the bootstrap and held-out checks from 4 people to the full 24, and
-  find an affordable way to get either on `hsmm.py`'s own fit rather than
-  `model.py`'s simpler stand-in.
+  the bootstrap and held-out checks from 12 people to the full 24
+  (including, notably, checking whether the overfitting rate holds at
+  ~1-in-6 or was itself a small-sample artifact), and find an affordable
+  way to get either on `hsmm.py`'s own fit rather than `model.py`'s
+  simpler stand-in.
