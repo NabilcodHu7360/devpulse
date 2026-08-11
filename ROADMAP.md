@@ -205,7 +205,13 @@ got bigger, not a clean rerun of the old pipeline on more data:**
 
 ## Priority 4 — model comparison, properly
 
-- Cross-validated likelihood on held-out time ranges, not just in-sample AIC.
+- ~~Cross-validated likelihood on held-out time ranges, not just in-sample
+  AIC.~~ **Done — see Resolved.** Held out the last 20% of each of the same
+  4 people's events, refit on the first 80% only, scored held-out
+  likelihood with no further fitting. No overfitting in any of the 4
+  people tested — held-out per-event likelihood matched or beat in-sample,
+  which is itself informative (see Resolved for why that's not automatic
+  and what it does and doesn't rule out).
 - ~~Parameter uncertainty: profile likelihood or a bootstrap over spans. Every
   α in this repo is a point estimate with no interval, which is a real gap.~~
   **Partially done — see Resolved.** Block-bootstrapped `model.py`'s Hawkes
@@ -1142,3 +1148,62 @@ simulation code exists to test the model, and stays pointed at that.
   specifically for compute-cost reasons, checked in on that scope before
   starting (see the exchange that led to this item), not discovered
   partway through and quietly narrowed.
+
+- **Priority 4, cross-validated held-out likelihood: no overfitting found
+  in any of the 4 people tested — closing out the last open item in
+  Priority 4.** Every fit-quality number in this repo up to now has been
+  in-sample (AIC, AD statistic, KS, the bootstrap above) — none of them
+  can distinguish "this model explains the data" from "this model
+  memorised the data." A proper check needs data the fit never saw.
+
+  Split each of the same 4 bootstrapped people's events 80/20, refit
+  Hawkes (`mu`/`alpha`/`beta`) AND `weekly_profile` on the first 80% only
+  (profile also refit on train-only data specifically to avoid leaking
+  test-period circadian/weekly information into the model), then scored
+  negative log-likelihood on the held-out 20% using the train-fitted
+  parameters with no further optimisation. First attempt split
+  chronologically by calendar time (last 20% of each person's time span)
+  and hit a real, informative snag: Wes McKinney's held-out period
+  contained 1 event out of 3019 total, because his real activity is
+  heavily front-loaded — almost nothing in the final 20% of his observed
+  calendar span. Not a bug, a genuine data property, and one that echoes
+  the Priority 1 item 3 non-stationarity idea (downgraded there for lack
+  of `n_active_days` evidence — this is a second, independent data point
+  suggesting some people's activity really does shift over their
+  observed tenure, worth reopening if this comes up again). Switched to
+  an 80th-percentile-by-EVENT-COUNT split instead, which guarantees a
+  non-degenerate test set regardless of how a person's activity is
+  distributed over time, and re-ran all 4 people under the corrected
+  methodology.
+
+  | person | train nats/event | held-out nats/event | gap (held-out − train) |
+  |---|---|---|---|
+  | Mariusz Felisiak | 2.160 | 2.004 | −0.156 |
+  | Sebastian Berg | 2.433 | 2.354 | −0.079 |
+  | Ben Darnell | 1.522 | 1.414 | −0.108 |
+  | Wes McKinney | 1.915 | 1.917 | +0.002 |
+
+  Lower nats/event means better (more predictable) fit. In all 4 people,
+  held-out performance matched or *beat* in-sample — the opposite of the
+  classic overfitting signature, where held-out should be visibly worse.
+  Not claiming the model generalises unusually well from this alone: with
+  only 4 people and no formal significance test run (n=4 is too small for
+  one to mean much), a gap this size in either direction is plausibly just
+  which 20% of each person's career happened to land in the test set —
+  e.g. a later, more settled contribution rhythm could genuinely be more
+  predictable than an earlier, more erratic one, which would produce
+  exactly this pattern without implying anything about generalisation in
+  general. What this test DOES rule out, on these 4 people at least: no
+  sign of the model fitting noise it can't reproduce out-of-sample, which
+  was the concrete risk this item was meant to check for.
+
+  Same scope caveats as the bootstrap above (4 of 24 people, `model.py`'s
+  simpler fixed-threshold fit rather than `hsmm.py`'s final one, 1-restart
+  optimizer approximation) — not repeated in full here, see the bootstrap
+  entry immediately above.
+
+  **This closes Priority 4's third and final originally-listed item.**
+  What's left in Priority 4 is coverage, not new methodology: extend
+  the bootstrap and held-out checks from 4 people to the full 24, and
+  find an affordable way to get either on `hsmm.py`'s own fit rather than
+  `model.py`'s simpler stand-in.

@@ -597,11 +597,40 @@ actually rest on) — a full-EM bootstrap was judged too expensive given
 the per-fit costs measured in the warm-start check above. Only 4 of 24
 people covered. Full account in `ROADMAP.md` Resolved, Priority 4.
 
+**Also done: cross-validated held-out likelihood — no overfitting found,
+closing Priority 4's last open item.** Every fit-quality number in this
+repo before now was in-sample; none of them (AIC, the AD statistic, KS,
+even the bootstrap above) can tell "explains the data" apart from
+"memorised the data." Split the same 4 people's events 80/20, refit on
+the first 80% only (Hawkes params AND `weekly_profile`, so nothing from
+the held-out period leaks in), scored held-out likelihood with no further
+fitting. First attempt split by calendar time and hit a real snag: Wes
+McKinney's last 20% of TIME contained 1 event out of 3019 — his activity
+is heavily front-loaded, a genuine data property that echoes the
+Priority 1 item 3 non-stationarity idea. Switched to an 80th-percentile-
+by-event-count split, which doesn't have that failure mode, and reran:
+
+| person | train nats/event | held-out nats/event | gap |
+|---|---|---|---|
+| Mariusz Felisiak | 2.160 | 2.004 | −0.156 |
+| Sebastian Berg | 2.433 | 2.354 | −0.079 |
+| Ben Darnell | 1.522 | 1.414 | −0.108 |
+| Wes McKinney | 1.915 | 1.917 | +0.002 |
+
+Lower is better. All 4 people: held-out matched or beat in-sample — the
+opposite of classic overfitting. Not claiming unusually good
+generalisation from this alone (n=4, no significance test, a later/more-
+settled contribution period could just be more predictable than an
+earlier one) but it does rule out the concrete failure mode this check
+was for: no sign of the model fitting noise it can't reproduce
+out-of-sample, on the people tested. Full account in `ROADMAP.md`
+Resolved, Priority 4.
+
 Also worth doing:
-- The other 20 people's Hawkes CIs, and some uncertainty measure for
-  `hsmm.py`'s own alpha specifically — the bootstrap above is a partial
-  answer to Priority 4's "every α is a point estimate" gap, not a
-  complete one.
+- The other 20 people's Hawkes CIs and held-out likelihood, and some
+  uncertainty measure for `hsmm.py`'s own alpha specifically — both
+  checks above are partial answers (4 of 24 people, `model.py`'s simpler
+  fit) to real gaps, not complete ones.
 - Model commit size jointly with timing — larger diffs plausibly follow longer
   gaps, and the current model ignores marks entirely.
 - The 3 largest people in the expanded cohort (Ask Solem, Will McGugan,
