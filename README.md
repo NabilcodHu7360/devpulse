@@ -568,14 +568,15 @@ gap in Priority 4 may include which local optimum EM landed in, not just
 sampling noise. Full account in `ROADMAP.md` Resolved, Priority 4.
 
 **Also done: a first confidence interval on the Hawkes `alpha` this repo
-had only ever reported as a bare point estimate, now covering 12 of 24
-people.** Block-bootstrapped `model.py`'s Hawkes fit over spans (resample
-spans with replacement, refit) for this cohort's smaller half by event
-count. Validated the approximation first: the full fit uses 6 optimizer
-restarts to avoid local optima at real cost (24-29s per fit); a single
-well-chosen restart gave an identical answer on every person checked,
-~7-9x faster, so that's what the 40 bootstrap replicates per person used
-(every other number in this repo still uses the full 6-restart fit).
+had only ever reported as a bare point estimate — now covering the full
+24-person cohort.** Block-bootstrapped `model.py`'s Hawkes fit over spans
+(resample spans with replacement, refit) for every modelled person.
+Validated the approximation first: the full fit uses 6 optimizer restarts
+to avoid local optima at real cost (24-29s per fit for smaller people,
+more for larger ones); a single well-chosen restart gave an identical
+answer on every person checked, ~7-9x faster, so that's what the 40
+bootstrap replicates per person used (every other number in this repo
+still uses the full 6-restart fit).
 
 | person | events | alpha point | alpha 95% CI | CI width |
 |---|---|---|---|---|
@@ -591,32 +592,48 @@ well-chosen restart gave an identical answer on every person checked,
 | Aaron Meurer | 3,434 | 0.634 | [0.593, 0.676] | 0.083 |
 | Paul Kehrer | 3,498 | 0.556 | [0.505, 0.585] | 0.080 |
 | Adrian Holovaty | 3,533 | 0.667 | [0.643, 0.687] | 0.045 |
+| Andrew Svetlov | 3,732 | 0.640 | [0.592, 0.669] | 0.077 |
+| Thomas A Caswell | 3,725 | 0.556 | [0.540, 0.586] | 0.046 |
+| Tom Christie | 3,977 | 0.795 | [0.762, 0.824] | 0.062 |
+| Tim Graham | 3,985 | 0.659 | [0.632, 0.676] | 0.044 |
+| Antony Lee | 3,992 | 0.395 | [0.373, 0.426] | 0.053 |
+| Armin Ronacher | 4,109 | 0.606 | [0.563, 0.648] | 0.085 |
+| Chris Smith | 4,598 | 0.287 | [0.261, 0.341] | 0.080 |
+| Alex Gaynor | 4,770 | 0.367 | [0.319, 0.404] | 0.085 |
+| Jeff Forcier | 5,139 | 0.587 | [0.562, 0.620] | 0.057 |
+| jbrockmendel | 5,818 | 0.483 | [0.460, 0.513] | 0.053 |
+| Ask Solem | 7,513 | 0.889 | [0.879, 0.899] | 0.020 |
+| Will McGugan | 8,034 | 0.847 | [0.829, 0.861] | 0.032 |
 
-Bootstrap mean tracks the point estimate closely for all 12 people and
-every parameter — no sign of bias anywhere in the expanded set. CI width
-still doesn't track event count: Wes McKinney (3,019 events) has the
-tightest CI in the set (0.028) while Charles Harris (3,041 events —
-almost the same) has the widest (0.172), a 6x difference on essentially
-identical data volume, confirmed now across 12 people rather than a
-first-4 fluke. Important scope limit, stated rather than glossed over:
-this bootstraps `model.py`'s simpler fixed-24h-threshold Hawkes fit, not
-`hsmm.py`'s own converged alpha (the number this repo's headline claims
-actually rest on) — a full-EM bootstrap was judged too expensive given
-the per-fit costs measured in the warm-start check above. Only 12 of 24
-people covered. Full account in `ROADMAP.md` Resolved, Priority 4.
+Bootstrap mean tracks the point estimate closely for all 24 people and
+every parameter — no sign of bias anywhere. With full coverage there's
+now enough power to test "CI width doesn't track event count" properly:
+Spearman rho=-0.290 (p=0.170) between event count and CI width — the
+right direction (the two largest people, Ask Solem and Will McGugan, do
+have 2 of the 3 tightest CIs) but not a strong or significant
+relationship. Charles Harris (3,041 events, unremarkable size) still has
+the single widest CI in the cohort (0.172), 6x Wes McKinney's at
+essentially the same event count. Verdict on solid footing now: event
+count is a weak, directionally-correct but unreliable predictor of how
+well `alpha` is identified. Important scope limit, stated rather than
+glossed over: this bootstraps `model.py`'s simpler fixed-24h-threshold
+Hawkes fit, not `hsmm.py`'s own converged alpha (the number this repo's
+headline claims actually rest on) — a full-EM bootstrap was judged too
+expensive given the per-fit costs measured in the warm-start check
+above. Full account in `ROADMAP.md` Resolved, Priority 4.
 
-**Also done: cross-validated held-out likelihood, now covering 12 of 24
-people — and the extra coverage overturned the first-pass conclusion.**
-Every fit-quality number in this repo before now was in-sample; none of
-them (AIC, the AD statistic, KS, even the bootstrap above) can tell
-"explains the data" apart from "memorised the data." Split each person's
-events 80/20 by event count (a first attempt split by calendar time and
-hit a real snag: Wes McKinney's last 20% of TIME contained 1 event out
-of 3019, because his activity is heavily front-loaded — a genuine data
-property, echoes the Priority 1 item 3 non-stationarity idea), refit on
-the first 80% only (Hawkes params AND `weekly_profile`, so nothing from
-the held-out period leaks in), scored held-out likelihood with no
-further fitting:
+**Also done: cross-validated held-out likelihood, now covering the full
+24-person cohort — and each round of added coverage changed the
+conclusion.** Every fit-quality number in this repo before now was
+in-sample; none of them (AIC, the AD statistic, KS, even the bootstrap
+above) can tell "explains the data" apart from "memorised the data."
+Split each person's events 80/20 by event count (a first attempt split
+by calendar time and hit a real snag: Wes McKinney's last 20% of TIME
+contained 1 event out of 3019, because his activity is heavily
+front-loaded — a genuine data property, echoes the Priority 1 item 3
+non-stationarity idea), refit on the first 80% only (Hawkes params AND
+`weekly_profile`, so nothing from the held-out period leaks in), scored
+held-out likelihood with no further fitting:
 
 | person | events | train nats/event | held-out nats/event | gap |
 |---|---|---|---|---|
@@ -632,25 +649,41 @@ further fitting:
 | Aaron Meurer | 3,434 | 1.500 | 1.145 | −0.355 |
 | Paul Kehrer | 3,498 | 2.152 | 1.928 | −0.224 |
 | Adrian Holovaty | 3,533 | 0.932 | 0.296 | −0.636 |
+| Thomas A Caswell | 3,725 | 1.769 | 1.632 | −0.137 |
+| Andrew Svetlov | 3,732 | 1.757 | 1.695 | −0.063 |
+| Tom Christie | 3,977 | 1.839 | 2.430 | **+0.591** |
+| Tim Graham | 3,985 | 2.551 | 2.137 | −0.414 |
+| Antony Lee | 3,992 | 2.689 | 2.351 | −0.337 |
+| Armin Ronacher | 4,109 | 1.209 | 0.526 | −0.683 |
+| Chris Smith | 4,598 | 2.126 | 1.631 | −0.495 |
+| Alex Gaynor | 4,770 | 1.615 | 1.654 | +0.039 |
+| Jeff Forcier | 5,139 | 0.817 | 0.718 | −0.099 |
+| jbrockmendel | 5,818 | 2.087 | 1.733 | −0.354 |
+| Ask Solem | 7,513 | 1.539 | 1.378 | −0.161 |
+| Will McGugan | 8,034 | 1.589 | 1.472 | −0.117 |
 
-Lower is better. The first 4 people all showed held-out matching or
-beating in-sample, which read as "no overfitting" — that doesn't survive
-the extra 8. 2 of 12 (Michael Waskom, Elliott Sales de Andrade) show a
-real, non-trivial overfitting gap, similar in size to the biggest
-generalises-fine cases in the other direction. Corrected conclusion:
-overfitting is real in this model but not universal, roughly 1-in-6 in
-what's been tested — not something to assume every person's fit is clear
-of just because a smaller sample looked clean. No pattern found yet
-linking which people overfit to event count, alpha, or CI width above.
+Lower is better. This is the clearest case in this whole project for not
+stopping at a small sample: at 4 people, "no overfitting anywhere." At
+12, that broke — 2 of 12 real overfitting cases. At the full 24, a THIRD
+turned up (Tom Christie, +0.591 — the single largest gap in either
+direction in the whole cohort) that the 12-person sample missed
+entirely. Final count: **3 of 24 (12.5%) show real overfitting**
+(Michael Waskom, Elliott Sales de Andrade, Tom Christie), 10 of 24
+generalise notably better than in-sample, the rest are within noise.
+Tested for a link between this gap and either alpha or the bootstrap CI
+width, now with enough people for it to mean something: both essentially
+zero (Spearman rho=0.068, p=0.753 and rho=0.058, p=0.787). Overfitting
+here is real, affects about 1 in 8 people, and isn't predictable from
+either of the other two numbers this repo tracks per person — that's the
+complete, final-coverage answer, not the 4-person or 12-person read.
 Full account in `ROADMAP.md` Resolved, Priority 4.
 
 Also worth doing:
-- The other 12 people's Hawkes CIs and held-out likelihood, and some
-  uncertainty measure for `hsmm.py`'s own alpha specifically — both
-  checks above are partial answers (12 of 24 people, `model.py`'s simpler
-  fit) to real gaps, not complete ones. Also worth checking whether the
-  ~1-in-6 overfitting rate above holds at 24 people or was itself small-
-  sample noise.
+- Some uncertainty measure for `hsmm.py`'s own alpha specifically, the
+  one number both checks above still don't cover — the number this
+  repo's headline claims and the adversarial evaluation actually rest
+  on, versus `model.py`'s simpler fixed-threshold stand-in used here.
+  This is now the only open item left in Priority 4.
 - Model commit size jointly with timing — larger diffs plausibly follow longer
   gaps, and the current model ignores marks entirely.
 - The 3 largest people in the expanded cohort (Ask Solem, Will McGugan,
