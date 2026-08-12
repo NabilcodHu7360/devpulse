@@ -531,20 +531,42 @@ mechanism that turns out not to be what the classifier is actually
 keying on. Not adopted — this was a test, not a shipped change. Full
 account in `ROADMAP.md` Resolved, Priority 2.
 
+**Also done: an eighth attempt, a genuinely different angle — real
+activity is burstier month-to-month than the model reproduces, but that
+doesn't explain `gap_p90` either.** Every earlier attempt targeted one
+specific mechanism. This one asked a structurally different question:
+does a person's activity DENSITY vary across their own 30-day windows
+more in real data than in simulated — genuinely busier and quieter
+months, at a scale the AR(1) same-type sojourn correlation (Priority 1
+item 1) can't capture, since it only correlates consecutive
+spans-with-spans or dormancies-with-dormancies, never overall activity
+level across both. Measured the coefficient of variation of
+commits-per-window, same 30-day windows `gap_p90` uses: real mean CV
+0.823 vs. simulated 0.650, with **21 of 24 people** showing real CV
+higher than simulated. A real, robust, previously-undocumented model
+limitation. But correlating the size of that gap against `gap_p90`'s
+real-vs-simulated gap gives Spearman rho=-0.345 (p=0.099) and against
+adversarial AUC gives rho=-0.304 (p=0.149) — both weak, neither
+significant, and the wrong sign if under-dispersed density were driving
+`gap_p90` directly. Second attempt (after the windowing mechanism) to
+find something real that doesn't explain the actual classifier signal.
+Not adopted as a fix; kept as a documented limitation on its own terms.
+Full account in `ROADMAP.md` Resolved, Priority 2.
+
 **Next:** `gap_p90`/`hour_conc` remain the top two adversarial features
-after seven separate, honestly-tested attempts (truncation, a fixed
+after eight separate, honestly-tested attempts (truncation, a fixed
 dormancy threshold, a third latent state, a power-law kernel, sub-second
-commit collapsing, the windowing-granularity mechanism, and a direct fix
-for that mechanism — see `ROADMAP.md` Resolved, Priority 2, for the full
-list). Six are cleanly ruled out; the seventh found and fixed a real
-measurement-level mismatch that turned out not to move the actual scored
+commit collapsing, the windowing-granularity mechanism, a direct fix for
+that mechanism, and activity-density variance — see `ROADMAP.md`
+Resolved, Priority 2, for the full list). Six are cleanly ruled out; two
+found real mechanisms that turned out not to move the actual scored
 metric. No untried concrete lead remains from this line of investigation
 — the next step would need to be a different kind of question about
-`gap_p90`, not another point fix in the same family. The non-stationarity
-idea from Priority 1 item 3 (a contributor's dormancy distribution in
-year one differs from year five) is downgraded, not cancelled: it was
-only motivated by `n_active_days` staying high, and that's no longer the
-case.
+`gap_p90` again, not another variation on density/timing mechanisms. The
+non-stationarity idea from Priority 1 item 3 (a contributor's dormancy
+distribution in year one differs from year five) is downgraded, not
+cancelled: it was only motivated by `n_active_days` staying high, and
+that's no longer the case.
 
 **Also done: the "24h threshold sensitivity" item was stale, reframed,
 and found a real robustness gap.** As originally scoped this asked how

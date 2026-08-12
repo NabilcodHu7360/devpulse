@@ -182,6 +182,28 @@ semi-Markov chain needs smoothing distributions with no closed form here.
      not what the adversarial classifier is actually keying on. Something
      else drives `gap_p90`'s per-person separability. Seven attempts now;
      six ruled out, one found a real-but-inert mechanism.
+  8. **The eighth attempt — a genuinely new angle: not a single mechanism
+     but whether real activity is burstier MONTH-TO-MONTH than the
+     model reproduces.** Full account in Resolved below. Short version:
+     compared the coefficient of variation of commits-per-window (30-day
+     windows, same ones `gap_p90` is computed in) between real and
+     simulated, person by person. Real activity IS more variable — 21 of
+     24 people show real commits-per-window CV higher than simulated
+     (mean 0.82 vs 0.65) — a genuine, previously-undocumented gap: the
+     model's AR(1) same-type sojourn correlation (Priority 1 item 1)
+     only correlates consecutive spans-with-spans or dormancies-with-
+     dormancies, not the kind of month-scale "busy season vs. quiet
+     season" swings that would show up as bursty vs. dense windows.
+     BUT: this doesn't explain `gap_p90` in the hypothesized direction —
+     correlating the size of this density-variance gap against the
+     size of the `gap_p90` real-vs-simulated gap gives Spearman
+     rho=-0.345 (p=0.099, borderline) and against adversarial AUC gives
+     rho=-0.304 (p=0.149) — both weak, neither significant, and the
+     WRONG SIGN if under-dispersed density were driving `gap_p90`
+     directly. A real, robust, newly-documented model limitation that
+     turns out not to be (simply, linearly) the `gap_p90` explanation
+     either. Eight attempts now; six ruled out, two found real
+     mechanisms that don't explain the actual classifier signal.
 
 ## Priority 3 — dataset
 
@@ -1365,3 +1387,54 @@ simulation code exists to test the model, and stays pointed at that.
   originally-listed methodology in this priority now has at least a
   first, honestly-caveated answer for the actual production model, not
   just its simpler stand-in.
+
+- **`gap_p90`, eighth attempt: activity-density variance — a genuinely
+  new angle after seven point-fixes, found a real limitation, didn't
+  explain the classifier signal.** Every previous `gap_p90` attempt
+  targeted a specific mechanism (truncation, a latent state, kernel
+  shape, data quality, a windowing artifact, that artifact's fix).
+  Stepped back and asked a structurally different question instead: not
+  "is some SPECIFIC thing about gap magnitude wrong" but "does real
+  activity vary in DENSITY across a person's own 30-day windows more
+  than the model reproduces" — a person having genuinely busier and
+  quieter months, at a scale the AR(1) same-type sojourn correlation
+  (Priority 1 item 1) can't capture, since it only correlates
+  consecutive spans-with-spans or dormancies-with-dormancies, never
+  overall activity level across both.
+
+  Computed the coefficient of variation (std/mean) of `n_commits` across
+  each person's own windows — using `evaluate.py`'s own `window_features`
+  windowing, so this is measured on exactly the same 30-day slices
+  `gap_p90` is computed in, not a different definition of "window."
+
+  | | mean commits-per-window CV | people with real CV > simulated CV |
+  |---|---|---|
+  | Real | 0.823 | — |
+  | Simulated | 0.650 | — |
+  | | | **21 / 24** |
+
+  A real, robust, previously-undocumented finding: real careers ARE
+  burstier month-to-month than the simulator reproduces, in 21 of 24
+  people. This is a genuine gap in the model, independent of whether it
+  explains `gap_p90`.
+
+  It doesn't, or at least not simply. Correlated the SIZE of each
+  person's density-variance gap (real CV − simulated CV) against the
+  size of their `gap_p90` real-vs-simulated gap and against their
+  adversarial AUC:
+
+  - vs. `gap_p90` gap: Spearman rho=-0.345, p=0.099 — weak, borderline,
+    and the WRONG SIGN (if under-dispersed simulated density were
+    driving `gap_p90` directly, more under-dispersion should predict a
+    BIGGER `gap_p90` gap, not a smaller one).
+  - vs. adversarial AUC: rho=-0.304, p=0.149 — same story, weak and
+    wrong-signed.
+
+  **Honest read:** this is the second attempt (after #6) to find a real
+  mechanism that turns out NOT to explain `gap_p90`'s actual classifier
+  signal, at least not in a simple linear way. Worth keeping as a
+  documented model limitation on its own terms — real activity has
+  bursty/quiet swings the current dependence structure doesn't capture —
+  but not adopted as a `gap_p90` fix candidate without a much stronger
+  correlational or causal case than this, consistent with this project's
+  rule of testing before building.
