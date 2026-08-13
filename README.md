@@ -1,5 +1,22 @@
 # Commit Timing: a point-process model of developer activity
 
+License: AGPL v3 &middot; [Citation](CITATION.cff)
+
+A reproducible research pipeline for modelling the timing structure of
+individual developers' commit histories, mined from public GitHub
+repositories. The pipeline combines self-exciting (Hawkes) point processes
+with a learned two-state hidden semi-Markov model (HSMM) for
+active/dormant segmentation, and validates every model not just by
+goodness-of-fit but by an adversarial classifier that tries to tell real
+commit histories from simulated ones.
+
+**Scope:** this repository analyzes commit *timestamps* (when commits
+happen), not commit *content* or code changes. It mines public commit
+metadata via `git log` on cloned repositories; it does not read or store
+source diffs.
+
+## Overview
+
 How do real developers commit? Not "how often" — what is the *shape* of the
 process? This repo mines commit histories from public repositories, fits a
 sequence of point-process models to individual developers' timing, and tests
@@ -11,6 +28,92 @@ no self-exciting process could generate on its own. The first part was easy
 to model. The second wasn't — until a proper latent-state model (a two-state
 hidden semi-Markov chain, M5) closed most of that gap. This repo documents
 both how the simple version failed and what it took to fix it.
+
+## Key capabilities
+
+- Git commit-history mining with bot filtering and squash/rebase-workflow
+  detection (`collect.py`)
+- Author identity resolution across emails and display names, with
+  false-merge detection (`explore.py`)
+- Five progressively more capable timing models: Poisson, inhomogeneous
+  Poisson, modulated Hawkes, Hawkes + fixed dormancy threshold, and a
+  two-state HSMM with Hawkes emission (`fit_hawkes.py`, `model.py`,
+  `hsmm.py`)
+- Simulation-based validation: an adversarial gradient-boosted classifier
+  trained to distinguish real commit histories from model-simulated ones,
+  held out by person (`evaluate.py`)
+- Parameter-uncertainty quantification: block bootstrap over spans and
+  cross-validated held-out likelihood, covering the full 24-person cohort
+- Every negative result — falsified hypotheses, fixes that didn't move
+  the target metric, mechanisms found but not causal — documented with
+  the same rigor as positive findings (`ROADMAP.md`)
+
+## Software architecture
+
+This is a command-line research pipeline, not a service: each stage is a
+standalone script that reads/writes to `data/` and `figs/`, run in
+sequence.
+
+```
+collect.py       clone repos, parse git log, filter bots and squash workflows
+explore.py       identity resolution, burstiness stats, session segmentation
+fit_hawkes.py    M1 Poisson -> M2 inhomogeneous Poisson -> M3 modulated Hawkes
+model.py         M4 alternating renewal: Hawkes + fixed 24h dormancy threshold
+hsmm.py          M5 two-state hidden semi-Markov model: learned active/dormant
+                 segmentation, Hawkes emission in the active state
+evaluate.py      adversarial evaluation: can a classifier tell real from fake?
+```
+
+## Repository layout
+
+```
+proj_activity/
+|-- collect.py          Commit-history mining (stage 1)
+|-- explore.py           Identity resolution, session segmentation (stage 2)
+|-- fit_hawkes.py        Poisson -> Hawkes model family (stage 3)
+|-- model.py             Hawkes + fixed-threshold dormancy model (stage 4)
+|-- hsmm.py               Two-state HSMM, the production model (stage 5)
+|-- evaluate.py          Adversarial real-vs-simulated evaluation (stage 6)
+|-- repos.txt            List of source repositories to mine
+|-- data/                Mined commit data (parquet); gitignored
+|-- cache/                 Intermediate fit caches; gitignored
+|-- figs/                Generated figures; gitignored
+|-- README.md            This file
+|-- ROADMAP.md           Full evidence log: every attempt, positive and negative
+|-- LICENSE              GNU AGPL v3 or later
+|-- CITATION.cff         Citation metadata
+|-- CODE_OF_CONDUCT.md   Contributor Covenant
+|-- CONTRIBUTING.md      Contribution conventions for this repo
+`-- SECURITY.md          Vulnerability reporting policy
+```
+
+## Installation
+
+Requirements:
+
+```
+pandas pyarrow numpy scipy matplotlib scikit-learn
+```
+
+Plus `git` on `PATH` (used to clone and read commit history from source
+repositories).
+
+```
+git clone https://github.com/NabilcodHu7360/devpulse.git
+cd devpulse
+pip install pandas pyarrow numpy scipy matplotlib scikit-learn
+```
+
+## Running the pipeline
+
+```bash
+python collect.py --repos repos.txt --out data
+python explore.py --data data --figs figs
+python fit_hawkes.py --data data --figs figs
+python model.py --data data --figs figs --simulate 5
+python hsmm.py --data data --figs figs --simulate 5
+python evaluate.py --data data --figs figs
+```
 
 ## Headline results
 
@@ -132,27 +235,6 @@ untried.
 The model went from a good *description* and a poor *generator* to a
 meaningfully better generator, and the gap between description and
 generation — while smaller — is still the main result here.
-
-## Pipeline
-
-```
-src/collect.py      clone repos, parse git log, filter bots and squash workflows
-src/explore.py      identity resolution, burstiness stats, session segmentation
-src/fit_hawkes.py   M1 Poisson → M2 inhomogeneous Poisson → M3 modulated Hawkes
-src/model.py        M4 alternating renewal: Hawkes + fixed 24h dormancy threshold
-src/hsmm.py          M5 two-state hidden semi-Markov model: learned active/dormant
-                     segmentation, Hawkes emission in the active state
-src/evaluate.py     adversarial evaluation: can a classifier tell real from fake?
-```
-
-```bash
-python src/collect.py --repos repos.txt --out data
-python src/explore.py --data data --figs figs
-python src/fit_hawkes.py --data data --figs figs
-python src/model.py --data data --figs figs --simulate 5
-python src/hsmm.py --data data --figs figs --simulate 5
-python src/evaluate.py --data data --figs figs
-```
 
 ## What each stage found
 
@@ -752,7 +834,7 @@ Also worth doing:
   Priority 3 in `ROADMAP.md` Resolved) but untested whether more iterations
   would change that.
 
-## Sampling caveats
+## Known limitations
 
 Results come from 45 public Python repositories (up from 10), deliberately
 mixed between large multi-maintainer projects (django, numpy, pandas,
@@ -766,17 +848,54 @@ than average. Nothing here should be read as a claim about developers
 generally. The pipeline is the contribution; the parameter values are
 illustrative.
 
-## Requirements
+`gap_p90`/`hour_conc` (long-gap and hour-of-day concentration features)
+remain detectable by the adversarial classifier after eight separate,
+honestly-tested fix attempts — see `ROADMAP.md` Resolved, Priority 2, for
+the full evidence chain. This is a stated, current limitation of the
+simulator, not a hidden one.
 
-```
-pandas pyarrow numpy scipy matplotlib scikit-learn
-```
-Plus `git` on PATH.
+Parameter-uncertainty coverage (bootstrap CIs, held-out likelihood) is
+complete for `model.py`'s simpler fixed-threshold Hawkes fit across all 24
+people; the equivalent uncertainty for `hsmm.py`'s own converged alpha
+(the number the headline results actually rest on) currently covers only
+4 of 24 people, for cost reasons stated in `ROADMAP.md` Priority 4.
+
+## Citation
+
+Citation metadata is provided in `CITATION.cff`. If you use this pipeline
+or its findings, please cite it via GitHub's "Cite this repository"
+feature or the metadata in that file.
+
+## Project governance and attribution
+
+- `LICENSE`: GNU AGPL v3 or later
+- `CITATION.cff`: citation metadata
+- `CODE_OF_CONDUCT.md`: Contributor Covenant v2.1
+- `CONTRIBUTING.md`: contribution conventions specific to this repo
+- `SECURITY.md`: vulnerability reporting policy
+
+## Author
+
+Nabil ([NabilcodHu7360](https://github.com/NabilcodHu7360))
 
 ## Acknowledgments
 
 Built on ideas from [Shpota/github-activity-generator](https://github.com/Shpota/github-activity-generator).
 
+## Contributing
+
+Contributions are welcome. Review `CONTRIBUTING.md` before opening a pull
+request — this repo has specific conventions (test hypotheses before
+building, document negative results, evidence-citing commits, held-out
+evaluation over in-sample fit) that PRs are expected to follow.
+
 ## License
 
-AGPL-3.0. See `LICENSE`.
+Unless a file states otherwise, the code and documentation in this
+repository are licensed under the GNU Affero General Public License,
+version 3 or later (AGPL-3.0-or-later). See `LICENSE`. In practical terms:
+commercial use and modification are permitted; modified or redistributed
+versions must remain under the AGPL and include corresponding source; a
+modified version made available to users over a network must offer those
+users access to its corresponding source, per AGPL section 13; copyright
+and license notices must be preserved.
