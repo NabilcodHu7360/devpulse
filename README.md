@@ -773,6 +773,13 @@ pandas pyarrow numpy scipy matplotlib scikit-learn
 ```
 Plus `git` on PATH.
 
+## Acknowledgments
+
+Repository scaffolding (LICENSE, CODE_OF_CONDUCT.md, CONTRIBUTING.md,
+SECURITY.md, CITATION.cff) follows the structure of
+[NIne-WIngEd/PSE](https://github.com/NIne-WIngEd/PSE), used as a reference
+for organizing this project's open-source packaging.
+
 ## License
 
-MIT.
+AGPL-3.0. See `LICENSE`.
