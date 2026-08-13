@@ -775,10 +775,7 @@ Plus `git` on PATH.
 
 ## Acknowledgments
 
-Repository scaffolding (LICENSE, CODE_OF_CONDUCT.md, CONTRIBUTING.md,
-SECURITY.md, CITATION.cff) follows the structure of
-[NIne-WIngEd/PSE](https://github.com/NIne-WIngEd/PSE), used as a reference
-for organizing this project's open-source packaging.
+Built on ideas from [Shpota/github-activity-generator](https://github.com/Shpota/github-activity-generator).
 
 ## License
 
