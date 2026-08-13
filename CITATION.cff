@@ -11,8 +11,8 @@ abstract: >-
 authors:
   - given-names: Nabil
 license: AGPL-3.0-or-later
-repository-code: "https://github.com/NabilcodHu7360/commit-timing"
-url: "https://github.com/NabilcodHu7360/commit-timing"
+repository-code: "https://github.com/NabilcodHu7360/devpulse"
+url: "https://github.com/NabilcodHu7360/devpulse"
 date-released: "2026-08-12"
 keywords:
   - point-process
