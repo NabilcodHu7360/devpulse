@@ -1,0 +1,22 @@
+cff-version: 1.2.0
+message: "If you use this software or its findings, please cite it as below."
+type: software
+title: "Commit Timing: a point-process model of developer activity"
+abstract: >-
+  A study of the timing structure of individual developers' commit
+  histories, mined from public repositories. Fits self-exciting Hawkes
+  point-process models and a two-state hidden semi-Markov model (HSMM) to
+  commit timestamps, and validates them with an adversarial
+  real-vs-simulated classifier rather than goodness-of-fit alone.
+authors:
+  - given-names: Nabil
+license: AGPL-3.0-or-later
+repository-code: "https://github.com/NabilcodHu7360/commit-timing"
+url: "https://github.com/NabilcodHu7360/commit-timing"
+date-released: "2026-08-12"
+keywords:
+  - point-process
+  - hawkes-process
+  - hidden-semi-markov-model
+  - developer-behavior
+  - software-repository-mining
